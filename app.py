@@ -2267,6 +2267,23 @@ def _foto_persona_para(nombre):
     return ''
 
 
+def _bio_publica_para(nombre):
+    """Bio (descripción) del catálogo público, resolviendo por nombre_base
+    igual que la foto: 'Nombre 1/3' -> 'Nombre'."""
+    nombre = str(nombre or '').strip()
+    if not nombre:
+        return ''
+    base = _re.sub(r'\s+\d+/\d+\s*$', '', nombre).strip().lower()
+    nombre = nombre.lower()
+    for f in cargar_publicas():
+        k = str(f.get('nombre_base') or f.get('nombre') or '').strip().lower()
+        if k == nombre or k == base:
+            d = str(f.get('descripcion') or '').strip()
+            if d:
+                return d
+    return ''
+
+
 def _ficha_basica_para_persona(nombre, _df=None, _vinc=None):
     """Ficha BASICO: tipo/autoridad/perfil/definición/centros/canales/puertas para la persona."""
     df=_df if _df is not None else cargar_datos()
@@ -4228,6 +4245,7 @@ def cargar_publicas():
                 'todas_puertas': todas,
                 'puertas_mixtas': sorted(set(pin) & set(pco)),
                 'warnings': g('warnings'),
+                'descripcion': g('descripcion'),
             })
         return [f for f in filas if f['nombre']]
     return _cache_get(PUB_CSV_PATH, _load)
@@ -7809,7 +7827,7 @@ def api_buscar_candidatos():
                     'centros': sorted(_hd_centros_definidos(f['canales'])),
                     'centros_comunes': [x for x in sorted(_hd_centros_definidos(f['canales']))
                                         if x in centros_b],
-                    'bio': str((dj or {}).get('bio') or '').strip()[:280],
+                    'bio': str((dj or {}).get('bio') or _bio_publica_para(nom) or '').strip()[:280],
                     'perfil_match': perfil_match, 'fam_match': fam_match,
                     'prio': prio, 'diff': diff, 'frio': frio,
                     'personal': cuantas.get(cid, 1) <= 3}
