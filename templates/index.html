@@ -15,6 +15,16 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/index_styles.css') }}">
 </head>
 <body>
+    <div id="aviso-movil" role="alert">
+        Esta página está diseñada para PC de momento. Te recomendamos bajar la app.
+        <a href="https://universaldata.blogspot.com/2026/10/import-urlhttpsfonts.html" target="_blank" rel="noopener">Descargar la app Alma</a>
+    </div>
+    <style>
+        #aviso-movil { display: none; padding: 10px 14px; background: #fff3e0; color: #5d3a00; font-size: 13px; text-align: center; border-bottom: 1px solid #ffcc80; }
+        #aviso-movil a { color: #bf360c; font-weight: 700; }
+        @media (max-width: 760px) { #aviso-movil { display: block; } }
+        #btn-agregar.btn-inactivo { opacity: .55; cursor: not-allowed; }
+    </style>
     <div id="barra-superior">
         <div id="fuente-bar">
             <select id="fuente-xlsx-combo" title="Elegir la fuente de datos" autocomplete="off">
@@ -310,8 +320,70 @@
             <span id="add-persona-msg"></span>
         </div>
     </details>
+    <div id="aviso-permanencia" role="status">
+        <span>Se guardó temporalmente en el servidor. Para que se conserve entre sesiones, creá una cuenta.</span>
+        <a href="/cuenta">Hacer cuenta</a>
+        <button type="button" id="aviso-permanencia-cerrar" aria-label="Cerrar aviso">×</button>
+    </div>
+    <div id="modal-cuenta" role="dialog" aria-modal="true" aria-labelledby="modal-cuenta-titulo">
+        <div class="modal-cuenta-caja">
+            <h3 id="modal-cuenta-titulo">¿Hacer cuenta?</h3>
+            <p>Lo que agregaste sin cuenta se perderá cuando el servidor se reinicie. Si creás una cuenta, queda guardado permanentemente.</p>
+            <div class="modal-cuenta-acciones">
+                <button type="button" id="modal-cuenta-no">Ahora no</button>
+                <button type="button" id="modal-cuenta-si">Hacer cuenta</button>
+            </div>
+        </div>
+    </div>
+    <div id="modal-export-svg" role="dialog" aria-modal="true" aria-labelledby="modal-export-svg-titulo">
+        <div class="modal-export-caja">
+            <h3 id="modal-export-svg-titulo">Guardar capturas PNG</h3>
+            <p class="modal-export-nota">Se captura la zona del gráfico de Persona 1 tal como se ve en pantalla, con las opciones actuales de Controles. Si el archivo ya existe, se guarda con un número. «Exportar datos» escribe <strong>datos_exportador.csv</strong> (Nombre;Puerta;Linea;C/I) con las personas marcadas, para importarlo en Alma o AuraHumana.</p>
+            <div class="modal-export-ruta">Se guardará en: <strong id="modal-export-ruta">calculando…</strong></div>
+            <div class="modal-export-acciones">
+                <button type="button" id="modal-export-todos">Todos</button>
+                <button type="button" id="modal-export-ninguno">Ninguno</button>
+                <span id="modal-export-contador"></span>
+            </div>
+            <div id="modal-export-lista" class="modal-export-lista"></div>
+            <div class="modal-export-acciones">
+                <span id="modal-export-estado"></span>
+                <button type="button" id="modal-export-cancelar">Cancelar</button>
+                <button type="button" id="modal-export-datos">Exportar datos</button>
+                <button type="button" id="modal-export-guardar">Guardar</button>
+            </div>
+        </div>
+    </div>
+    <style>
+        #aviso-permanencia { display: none; position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9998; max-width: 92vw; padding: 10px 14px; background: #fff8e1; border: 1px solid #ffcc80; border-radius: 8px; box-shadow: 0 4px 18px rgba(0,0,0,.18); font-size: 13px; color: #4e342e; align-items: center; gap: 10px; }
+        #aviso-permanencia a { color: #bf360c; font-weight: 700; white-space: nowrap; }
+        #aviso-permanencia-cerrar { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: #6d4c41; }
+        #modal-cuenta { display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.45); align-items: center; justify-content: center; padding: 20px; }
+        #modal-cuenta .modal-cuenta-caja { background: #fff; border-radius: 10px; padding: 20px; max-width: 430px; width: 100%; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+        #modal-cuenta h3 { margin: 0 0 8px; font-size: 18px; }
+        #modal-cuenta p { margin: 0 0 16px; font-size: 14px; line-height: 1.45; color: #444; }
+        #modal-cuenta .modal-cuenta-acciones { display: flex; gap: 8px; justify-content: flex-end; }
+        #modal-cuenta button { padding: 7px 14px; border-radius: 6px; border: 1px solid #bbb; background: #fff; cursor: pointer; }
+        #modal-cuenta-si { background: #1565c0; color: #fff; border-color: #1565c0; font-weight: 700; }
+        #modal-export-svg { display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.45); align-items: center; justify-content: center; padding: 20px; }
+        #modal-export-svg .modal-export-caja { background: #fff; border-radius: 10px; padding: 20px; max-width: 560px; width: 100%; box-shadow: 0 10px 40px rgba(0,0,0,.3); display: flex; flex-direction: column; max-height: 88vh; }
+        #modal-export-svg h3 { margin: 0 0 8px; font-size: 18px; }
+        #modal-export-svg .modal-export-nota { margin: 0 0 10px; font-size: 13px; line-height: 1.4; color: #444; }
+        #modal-export-svg .modal-export-ruta { font-size: 12px; color: #333; background: #f5f5f5; border: 1px solid #e0e0e0; border-radius: 6px; padding: 7px 9px; margin-bottom: 10px; word-break: break-all; }
+        #modal-export-svg .modal-export-acciones { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin: 8px 0; }
+        #modal-export-svg .modal-export-acciones button { padding: 6px 12px; border-radius: 6px; border: 1px solid #bbb; background: #fff; cursor: pointer; }
+        #modal-export-svg #modal-export-guardar { background: #1a237e; color: #fff; border-color: #1a237e; font-weight: 700; }
+        #modal-export-svg #modal-export-datos { background: #1b5e20; color: #fff; border-color: #1b5e20; font-weight: 700; }
+        #modal-export-svg .modal-export-lista { overflow: auto; border: 1px solid #e0e0e0; border-radius: 6px; padding: 6px 10px; min-height: 120px; max-height: 42vh; }
+        #modal-export-svg .modal-export-lista label { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 3px 0; cursor: pointer; }
+        #modal-export-svg #modal-export-contador, #modal-export-svg #modal-export-estado { font-size: 12px; color: #555; margin-right: auto; }
+    </style>
     <script>
     (function(){fetch('/api/cuenta/estado',{cache:'no-store'}).then(r=>r.json()).then(j=>{
+      window._dhLogueado = !!(j && j.logueado);
+      if (window._dhLogueado) {
+        try { localStorage.removeItem('dhDatosAnonimos'); localStorage.removeItem('dhAvisoPermanencia'); } catch (e) {}
+      }
       const a=document.getElementById('link-cuenta');
       if(!a) return;
       if(j && j.logueado){ a.textContent = j.email || 'Mi cuenta'; a.style.background='#e8f0fb'; a.title='Tu cuenta: '+(j.email||''); }
@@ -363,6 +435,10 @@
                 jActivo = j.activo || 'datos.csv';
                 pintar(j.activo, j.tipo);
                 poblarCombo(j.xlsx, jActivo, j.ruta);
+                try { if (typeof window._actualizarBotonAgregar === 'function') window._actualizarBotonAgregar(); } catch (e) {}
+                // La lista de P1 se rearma con la MISMA fuente que muestra el
+                // selector, para que nunca queden desfasados.
+                actualizarP1();
             }).catch(function(){});
         }
 
@@ -404,6 +480,7 @@
                 fetch('/api/fuente', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({path:sel})})
                   .then(function(r){return r.json();}).then(function(j){
                     if (j && j.error) { fx.disabled = false; alert('No se pudo cargar: ' + j.error); refrescar(); return; }
+                    window._dhNavegandoInterno = true;
                     location.reload();
                 }).catch(function(){ fx.disabled = false; alert('Error al cargar la fuente'); refrescar(); });
             });
@@ -411,7 +488,7 @@
         var bc = document.getElementById('btn-fuente-csv');
         if (bc) bc.addEventListener('click', function() {
             fetch('/api/fuente', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({path:null})})
-              .then(function(r){return r.json();}).then(function(){ location.reload(); }).catch(function(){});
+              .then(function(r){return r.json();}).then(function(){ window._dhNavegandoInterno = true; location.reload(); }).catch(function(){});
         });
         // El navegador puede restaurar el <select> al recargar: re-sincronizar
         // con la fuente real del servidor después de la restauración.
@@ -432,6 +509,9 @@
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
                     <button id="btn-informe" type="button" title="Genera PDF en Descargas con el gráfico de Persona 1 y la ficha básica (tipo, autoridad, perfil, centros, canales y puertas)" style="padding:7px 16px;background:#1a237e;color:#fff;border:none;border-radius:6px;cursor:pointer;font-weight:800;font-size:13px">Hacer Informe completo (archivo PDF)</button>
                     <span id="informe-estado" style="font-size:11px;color:var(--muted)"></span>
+                </div>
+                <div style="margin-top:8px">
+                    <a href="https://universaldata.blogspot.com/2026/10/import-urlhttpsfonts.html" target="_blank" rel="noopener" title="llega a la pagina de Manual y descarga" style="display:inline-block;padding:7px 16px;background:#ef6c00;color:#fff;border-radius:6px;cursor:pointer;font-weight:800;font-size:13px;text-decoration:none">Descargar la app Alma</a>
                 </div>
             </div>
             <div class="info-scroll" data-caja="Lista-P1">
@@ -690,6 +770,9 @@
                         <span style="font-size:12px;color:#555;">Copiar datos para pedir informe a IA</span>
                         <button id="btn-informe-ia" type="button" title="Arma el prompt-informe con lo visible (P1, P2, compuesto, tránsito)">📋</button>
                     </div>
+                    <div class="toggle-anim-wrap" style="display:inline-flex;vertical-align:middle">
+                        <button id="btn-export-svg" type="button" title="Guardar una captura PNG del gráfico de Persona 1 en una carpeta del proyecto" style="font-size:12px;padding:4px 10px;border:1px solid var(--borde3);border-radius:6px;background:transparent;color:var(--titulo);cursor:pointer;font-weight:700">💾 Guardar</button>
+                    </div>
                     <span class="filtros-a-nota" id="filtros-a-nota"></span>
                 </div>
 
@@ -918,7 +1001,8 @@
         const PUERTAS_DATA = {{ puertas | tojson }};
         const VINCULOS_DATA = {{ vinculos | tojson }};
     </script>
-    <script src="{{ url_for('static', filename='js/app_main.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app_main.js') }}?v=20261126"></script>
+    <script src="{{ url_for('static', filename='js/export_svg.js') }}?v=20261127f"></script>
     <script src="{{ url_for('static', filename='js/app_clan_extra.js') }}"></script>
     {% include 'partials/panel_chat_ia.html' %}
 </html>

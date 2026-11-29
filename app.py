@@ -1078,8 +1078,9 @@ TEST_CSV_COLS = ['nombre', 'fecha', 'hora', 'lugar', 'triada', 'modo', 'foco',
 
 def _leer_test_rows():
     """Lee test.csv tolerando ';' o tab y distintos encodings (utf-8, cp1252, latin-1)."""
-    if _FUENTE['path'] is not None:
-        df = _leer_xlsx_hoja(_FUENTE['path'], 'test')
+    p = _fuente_path()
+    if p is not None:
+        df = _leer_xlsx_hoja(p, 'test')
         return [list(df.columns)] + df.values.tolist()
     encodings = ['utf-8-sig', 'utf-8', 'cp1252', 'latin-1']
     ultimo = None
@@ -1195,7 +1196,7 @@ _SNS_CACHE = {'key': None, 'nombres': set()}
 
 def _nombres_con_sns():
     """Nombres con el cuestionario Ser/No-Ser respondido (cache por mtime de la fuente)."""
-    p = _FUENTE['path']
+    p = _fuente_path()
     ruta = p if p is not None else TEST_CSV_PATH
     try:
         clave = (str(ruta), ruta.stat().st_mtime_ns)
@@ -1473,6 +1474,18 @@ def _datos_csv_utilizables():
         return False
 
 
+def _asegurar_csv_datos():
+    """En Render el repo no trae datos.csv: se crea con cabeceras para que
+    la fuente 'datos.csv' exista aunque todavía no haya personas."""
+    try:
+        if not CSV_PATH.exists():
+            CSV_PATH.write_text('\ufeffNombre;Puerta;Linea;C/I\n', encoding='utf-8')
+    except Exception:
+        pass
+
+
+_asegurar_csv_datos()
+
 _DEFAULT_XLSX = Path(__file__).with_name('actores_hollywood.xlsx')
 _FUENTE = {'path': (_DEFAULT_XLSX if (_DEFAULT_XLSX.exists()
                                        and (not _datos_csv_utilizables() or _es_render())) else None)}
@@ -1480,7 +1493,7 @@ _TABLAS_MUTABLES = ('datos', 'vinculos', 'test', 'clan')
 
 
 def fuente_activa():
-    return _FUENTE['path']
+    return _fuente_path()
 
 
 def _cache_clear():
@@ -1495,6 +1508,22 @@ def set_fuente(path):
     return _FUENTE['path']
 
 
+def _fuente_path():
+    """Fuente de ESTE pedido (cookie del navegador) o la de arranque."""
+    if has_request_context():
+        if hasattr(g, '_fuente_path'):
+            return g._fuente_path
+        # En Render, sin cookie y con cuenta, el "datos.csv" lógico es Neon.
+        if _es_render():
+            try:
+                if _cuenta_actual():
+                    g._fuente_path = None
+                    return None
+            except Exception:
+                pass
+    return _FUENTE['path']
+
+
 def _leer_xlsx_hoja(path, hoja):
     """Lee una hoja del xlsx como texto (sin convertir fechas/horas)."""
     return pd.read_excel(path, sheet_name=hoja, dtype=str).fillna('')
@@ -1502,7 +1531,7 @@ def _leer_xlsx_hoja(path, hoja):
 
 def _tabla_mutable(hoja, csv_path, **csv_kw):
     """DataFrame de una tabla mutable: desde el xlsx activo (hoja `hoja`) o del CSV."""
-    p = _FUENTE['path']
+    p = _fuente_path()
     if p is not None and hoja in _TABLAS_MUTABLES:
         return _leer_xlsx_hoja(p, hoja)
     return _leer_csv_robusto(csv_path, **csv_kw)
@@ -1510,7 +1539,7 @@ def _tabla_mutable(hoja, csv_path, **csv_kw):
 
 def _cache_arg(csv_path, tabla):
     """(ruta_para_mtime, clave_de_cache) según la fuente activa (xlsx por tabla o CSV)."""
-    p = _FUENTE['path']
+    p = _fuente_path()
     if p is not None:
         return p, f"{p.resolve()}::{tabla}"
     return csv_path, None
@@ -1591,16 +1620,48 @@ def _sincronizar_csv_a_xlsx(path):
 
 
 @app.before_request
+def _fuente_desde_cookie():
+    """Usa la fuente que este navegador dejó elegida (cookie dh_fuente)."""
+    if request.method == 'POST' and (request.path or '').startswith('/api/fuente'):
+        return
+    from urllib.parse import unquote
+    nombre = unquote((request.cookies.get('dh_fuente') or '').strip())
+    if not nombre:
+        return
+    if nombre.lower() == 'datos.csv' or nombre.lower().endswith('.csv'):
+        g._fuente_path = None
+        return
+    p = Path(nombre)
+    if p.exists() and _validar_xlsx(p) == '':
+        g._fuente_path = p
+
+
+_TABLA_GLOBAL = {'datos': 'CSV_PATH', 'vinculos': 'VINCULOS_PATH',
+                 'test': 'TEST_CSV_PATH', 'clan': 'CLAN_PATH'}
+
+
+def _apuntar_tablas(destinos):
+    """Redirige las 4 tablas mutables (globales y _TABLA_CSV) a los CSV indicados."""
+    gmod = globals()
+    for tabla, ruta in destinos.items():
+        gmod[_TABLA_GLOBAL[tabla]] = ruta
+        _TABLA_CSV[tabla] = ruta
+
+
+@app.before_request
 def _modoA_preparar():
     g._modoA = None
-    p = _FUENTE['path']
+    p = _fuente_path()
     if p is None or request.method not in ('POST', 'PUT', 'DELETE'):
         return
     ruta = request.path or ''
     if not any(ruta == r or ruta.startswith(r + '/') for r in _MODOA_RUTAS):
         return
+    import shutil
+    import tempfile
     _MODOA_LOCK.acquire()
-    backups = {}
+    orig = {t: _TABLA_CSV[t] for t in _TABLA_CSV}
+    tmpdir = None
     try:
         try:
             from openpyxl import load_workbook
@@ -1609,25 +1670,25 @@ def _modoA_preparar():
             wb.close()
         except Exception:
             hojas = set(_TABLAS_MUTABLES)
-        for tabla, csv_path in _TABLA_CSV.items():
-            backups[tabla] = csv_path.read_bytes() if csv_path.exists() else None
+        # Se trabaja sobre copias temporales: los CSV reales no se tocan.
+        tmpdir = Path(tempfile.mkdtemp(prefix='rave_modoA_'))
+        nuevos = {}
+        for tabla, csv_path in orig.items():
+            destino = tmpdir / csv_path.name
             if tabla in hojas:
-                _materializar_xlsx_a_csv(p, tabla, csv_path)
-        _FUENTE['path'] = None
+                _materializar_xlsx_a_csv(p, tabla, destino)
+            elif csv_path.exists():
+                shutil.copyfile(csv_path, destino)
+            nuevos[tabla] = destino
+        _apuntar_tablas(nuevos)
+        g._fuente_path = None
         _cache_clear()
-        g._modoA = {'path': p, 'backups': backups}
+        g._modoA = {'path': p, 'tmpdir': tmpdir, 'orig': orig}
     except Exception as e:
-        for tabla, b in backups.items():
-            csv_path = _TABLA_CSV[tabla]
-            try:
-                if b is None:
-                    if csv_path.exists():
-                        csv_path.unlink()
-                else:
-                    csv_path.write_bytes(b)
-            except Exception:
-                pass
-        _FUENTE['path'] = p
+        _apuntar_tablas(orig)
+        if tmpdir is not None:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        g._fuente_path = p
         _cache_clear()
         _MODOA_LOCK.release()
         g._modoA = None
@@ -1640,7 +1701,7 @@ def _modoA_cerrar(resp):
     info = getattr(g, '_modoA', None)
     if not info:
         return resp
-    path, backups = info['path'], info['backups']
+    path, tmpdir, orig = info['path'], info['tmpdir'], info['orig']
     err = None
     try:
         _sincronizar_csv_a_xlsx(path)
@@ -1649,19 +1710,13 @@ def _modoA_cerrar(resp):
     except Exception as e:
         err = f'no se pudo guardar en el xlsx: {e}'
     finally:
-        for tabla, b in backups.items():
-            csv_path = _TABLA_CSV[tabla]
-            try:
-                if b is None:
-                    if csv_path.exists():
-                        csv_path.unlink()
-                else:
-                    csv_path.write_bytes(b)
-            except Exception:
-                pass
-        _FUENTE['path'] = path
+        _apuntar_tablas(orig)
+        import shutil
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        g._fuente_path = path
         _cache_clear()
         _MODOA_LOCK.release()
+        g._modoA = None
     if err:
         resp = app.response_class(
             _json.dumps({'error': err}), status=400, mimetype='application/json')
@@ -1671,7 +1726,7 @@ def _modoA_cerrar(resp):
 def _leer_vinculos_df():
     """Lee vinculos.csv detectando el separador: el archivo real es tab-separated,
     aunque el resto de los CSV de RAVE usan ';'. Devuelve el DataFrame con columnas reales."""
-    p = _FUENTE['path']
+    p = _fuente_path()
     if p is not None:
         return _leer_xlsx_hoja(p, 'vinculos')
     for sep in (';', '\t'):
@@ -2139,7 +2194,7 @@ def _hd_definicion(centros_def, canales):
 
 def _foto_publica_para(nombre):
     """URL /publicos/<archivo> de la foto de la persona (hoja fichas del xlsx activo)."""
-    p = _FUENTE['path']
+    p = _fuente_path()
     if p is None:
         return ''
     try:
@@ -2186,6 +2241,16 @@ def _foto_persona_para(nombre):
                 candidatas.append(str(_p.get('foto') or '').strip())
                 candidatas.append(str(_dj(_p).get('foto') or '').strip())
                 break
+    except Exception:
+        pass
+    try:
+        # El catálogo guarda "Nombre 1/3" (la copia); la foto se indexa por
+        # nombre_base. Se busca también sin el sufijo " N/M".
+        fpc = _foto_publica_csv()
+        base = _re.sub(r'\s+\d+/\d+\s*$', '', nombre).strip()
+        candidatas.append(fpc.get(nombre.lower(), ''))
+        if base and base.lower() != nombre.lower():
+            candidatas.append(fpc.get(base.lower(), ''))
     except Exception:
         pass
     try:
@@ -3239,10 +3304,107 @@ def _guardar_bio(nombre, bio, campo='bio'):
     if not nombre:
         return False, 'falta el nombre'
     bio = str(bio or '')
-    p = _FUENTE['path']
+    p = _fuente_path()
     if p is not None:
         return _guardar_bio_xlsx(p, nombre, bio, campo)
     return _guardar_bio_csv(nombre, bio, campo)
+
+
+EXPORT_PNG_DIR = Path(__file__).resolve().parent / 'exportaciones_png'
+
+
+def _siguiente_archivo_png(nombre):
+    """Devuelve <nombre>.png, o <nombre>_2.png, _3.png, si ya existe."""
+    safe = _re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', nombre).strip(' .') or 'persona'
+    candidato = EXPORT_PNG_DIR / (safe + '.png')
+    i = 2
+    while candidato.exists():
+        candidato = EXPORT_PNG_DIR / ('%s-%d.png' % (safe, i))
+        i += 1
+    return candidato
+
+
+@app.route('/api/exportar_png', methods=['GET', 'POST'])
+def api_exportar_png():
+    """Guarda una captura PNG de Persona 1 en la carpeta del proyecto.
+
+    GET  -> devuelve la ruta completa de la carpeta base.
+    POST -> recibe {nombre, png} con data URL y escribe <nombre>[-n].png.
+    """
+    if request.method == 'GET':
+        return jsonify({'carpeta': str(EXPORT_PNG_DIR)})
+    data = request.get_json(force=True, silent=True) or {}
+    nombre = str(data.get('nombre') or '').strip()
+    png = data.get('png') or ''
+    if not nombre or not isinstance(png, str):
+        return jsonify({'error': 'Faltan nombre o png'}), 400
+    prefijo = 'data:image/png;base64,'
+    if not png.startswith(prefijo):
+        return jsonify({'error': 'La imagen debe ser PNG en base64'}), 400
+    try:
+        import base64
+        raw = base64.b64decode(png[len(prefijo):], validate=True)
+    except Exception:
+        return jsonify({'error': 'No se pudo decodificar el PNG'}), 400
+    if raw[:8] != b'\x89PNG\r\n\x1a\n':
+        return jsonify({'error': 'El archivo no es un PNG válido'}), 400
+    try:
+        EXPORT_PNG_DIR.mkdir(parents=True, exist_ok=True)
+        path = _siguiente_archivo_png(nombre)
+        path.write_bytes(raw)
+    except Exception as e:
+        return jsonify({'error': f'No se pudo guardar: {e}'}), 500
+    return jsonify({'ok': True, 'archivo': path.name, 'ruta': str(path), 'carpeta': str(EXPORT_PNG_DIR)})
+
+
+@app.route('/api/exportar_datos', methods=['POST'])
+def api_exportar_datos():
+    """Escribe datos_exportador.csv (mismo formato que datos.csv) con las
+    personas elegidas en el modal de Guardar.
+
+    Columnas Nombre;Puerta;Linea;C/I: es lo que importan Alma y AuraHumana.
+    """
+    data = request.get_json(force=True, silent=True) or {}
+    personas = data.get('personas') or []
+    if not isinstance(personas, list) or not personas:
+        return jsonify({'error': 'No hay personas seleccionadas'}), 400
+    nombres = []
+    for p in personas:
+        n = str(p or '').strip()
+        if n and n not in nombres:
+            nombres.append(n)
+    if not nombres:
+        return jsonify({'error': 'No hay personas seleccionadas'}), 400
+    import csv as _csv
+    import io as _io
+    df = cargar_datos()
+    buf = _io.StringIO()
+    w = _csv.writer(buf, delimiter=';', lineterminator='\n')
+    w.writerow(['Nombre', 'Puerta', 'Linea', 'C/I'])
+    filas = 0
+    faltan = []
+    for nombre in nombres:
+        d = _datos_persona_dict(nombre, df)
+        if not d:
+            faltan.append(nombre)
+            continue
+        for puertas_campo, lineas_campo, estado in (
+                ('puertas_inconscientes', 'inconscientes_lineas', 'Inconsciente'),
+                ('puertas_conscientes', 'conscientes_lineas', 'Consciente')):
+            puertas = d.get(puertas_campo) or []
+            lineas = d.get(lineas_campo) or []
+            for i, g in enumerate(puertas):
+                lin = lineas[i] if i < len(lineas) else None
+                w.writerow([nombre, g, '' if lin in (None, '') else lin, estado])
+                filas += 1
+    destino = Path('datos_exportador.csv')
+    try:
+        destino.write_text('\ufeff' + buf.getvalue(), encoding='utf-8')
+    except Exception as e:
+        return jsonify({'error': f'No se pudo guardar: {e}'}), 500
+    return jsonify({'ok': True, 'archivo': destino.name, 'ruta': str(destino.resolve()),
+                    'personas': len(nombres) - len(faltan), 'filas': filas,
+                    'faltan': faltan})
 
 
 @app.route('/api/bio', methods=['POST'])
@@ -3514,6 +3676,10 @@ def _perfiles_datos_cuenta():
     chat y Mi cuenta (que consultan Neon por su cuenta)."""
     if not _es_render():
         return None
+    # Una precarga pública activa manda sobre la cuenta: Neon solo representa
+    # el "datos.csv" lógico, nunca reemplaza una planilla elegida.
+    if fuente_activa() is not None:
+        return None
     return _perfiles_cuenta_actual()
 
 
@@ -3602,6 +3768,7 @@ def get_persona_default():
 
 
 FOTOS_PERSONAS_PATH = Path("fotos_personas.csv")
+FOTOS_PUBLICAS_PATH = Path("fotos_publicas.csv")
 
 # La foto puede venir como archivo local, URL o imagen incrustada (data:).
 # En Render solo la imagen incrustada sobrevive (el disco es temporal), así que
@@ -3637,6 +3804,29 @@ def _cargar_fotos_personas():
     except Exception:
         pass
     return out
+
+
+def _foto_publica_csv():
+    """nombre_base normalizado -> '/publicos/<archivo>' desde fotos_publicas.csv.
+
+    Sirve también en Render, donde no hay xlsx activo: los famosos se resuelven
+    por su nombre contra esta tabla (nombre_base;foto)."""
+    def _cargar():
+        out = {}
+        try:
+            with open(FOTOS_PUBLICAS_PATH, 'r', encoding='utf-8-sig', newline='') as f:
+                import csv as _csv
+                for row in _csv.DictReader(f, delimiter=';'):
+                    k = str((row or {}).get('nombre_base') or '').strip().lower()
+                    foto = str((row or {}).get('foto') or '').strip()
+                    if k and foto:
+                        out.setdefault(k, '/publicos/' + Path(foto).name)
+        except FileNotFoundError:
+            pass
+        except Exception:
+            pass
+        return out
+    return _cache_get(FOTOS_PUBLICAS_PATH, _cargar)
 
 
 def _guardar_foto_persona(nombre, foto):
@@ -3797,7 +3987,7 @@ def _validar_xlsx(path):
 
 
 def _fuente_json():
-    p = _FUENTE['path']
+    p = _fuente_path()
     return {'activo': p.name if p else None,
             'ruta': str(p) if p else None,
             'tipo': 'xlsx' if p else 'csv',
@@ -3807,9 +3997,19 @@ def _fuente_json():
                            if not x.name.startswith('~$') and _validar_xlsx(x) == '')}
 
 
+def _con_cookie_fuente(resp):
+    """Recuerda en ESTE navegador la fuente elegida (no en el servidor)."""
+    from urllib.parse import quote
+    p = _fuente_path()
+    valor = quote(str(p)) if p else 'datos.csv'
+    resp.set_cookie('dh_fuente', valor,
+                    max_age=60 * 60 * 24 * 365, samesite='Lax')
+    return resp
+
+
 @app.route('/api/fuente')
 def api_fuente_get():
-    return jsonify(_fuente_json())
+    return _con_cookie_fuente(jsonify(_fuente_json()))
 
 
 @app.route('/api/fuente', methods=['POST'])
@@ -3821,16 +4021,16 @@ def api_fuente_post():
         data = {}
     path = (data.get('path') or '').strip()
     if not path or path.lower() == 'datos.csv' or path.lower().endswith('.csv'):
-        set_fuente(None)
-        return jsonify(_fuente_json())
+        g._fuente_path = None
+        return _con_cookie_fuente(jsonify(_fuente_json()))
     p = Path(path)
     if not p.exists():
         return jsonify({'error': f'no existe: {path}'}), 400
     err = _validar_xlsx(p)
     if err:
         return jsonify({'error': err}), 400
-    set_fuente(p)
-    return jsonify(_fuente_json())
+    g._fuente_path = p
+    return _con_cookie_fuente(jsonify(_fuente_json()))
 
 
 @app.route('/api/fuente/elegir', methods=['POST'])
@@ -3840,13 +4040,13 @@ def api_fuente_elegir():
     if not ruta:
         out = _fuente_json()
         out['cancelado'] = True
-        return jsonify(out)
+        return _con_cookie_fuente(jsonify(out))
     p = Path(ruta)
     err = _validar_xlsx(p)
     if err:
         return jsonify({'error': err}), 400
-    set_fuente(p)
-    return jsonify(_fuente_json())
+    g._fuente_path = p
+    return _con_cookie_fuente(jsonify(_fuente_json()))
 
 def _cuenta_perfil_desde_payload(data, nombre, previo=None):
     """Valida el payload de Agregar/Modificar y arma el perfil para Neon."""
@@ -4227,8 +4427,6 @@ def api_agregar_persona():
     _ct = _cuenta_actual()
     if _ct and _es_render():
         return _cuenta_persona_post(_ct, data)
-    if _es_render():
-        return jsonify({'error': 'Entrá a tu cuenta para guardar: en Render los datos se guardan en Neon.'}), 401
     nombre = str(data.get('nombre', '') or '').strip()
     if not nombre:
         return jsonify({'error': 'El nombre es obligatorio'}), 400
@@ -5811,8 +6009,9 @@ def api_autoconocimiento():
 def _leer_clan_df():
     import csv as _csv
     def _load():
-        if _FUENTE['path'] is not None:
-            df = _leer_xlsx_hoja(_FUENTE['path'], 'clan')
+        p = _fuente_path()
+        if p is not None:
+            df = _leer_xlsx_hoja(p, 'clan')
             df.columns = [str(c).strip() for c in df.columns]
             return [{str(k): str(r.get(k, '') or '').strip() for k in df.columns}
                     for _, r in df.iterrows()]
@@ -7434,12 +7633,12 @@ def _buscar_ficha(dj):
         centros = _hd_centros_definidos(canales)
         tipo, _aut = _hd_tipo_autoridad(centros, canales)
     except Exception:
-        tipo = ''
+        tipo, _aut = '', ''
     perfil = dj.get('perfil') or _perfil_de_lineas(
         (dj.get('conscientes_lineas') or [None])[0] if dj.get('conscientes_lineas') else None,
         (dj.get('inconscientes_lineas') or [None])[0] if dj.get('inconscientes_lineas') else None) or ''
     return {'canales': canales, 'tipo': tipo or '', 'perfil': perfil or '',
-            'foto': ''}  # público sin foto: solo nombre, bio y diseño
+            'autoridad': _aut or '', 'foto': ''}  # foto se resuelve en el endpoint (necesita nombre)
 
 
 @app.route('/buscar')
@@ -7515,7 +7714,8 @@ def api_buscar_ficha():
             c.close()
         f = _buscar_ficha(dj or {})
         dd = dj or {}
-        return jsonify({'nombre': nombre, 'foto': '', 'tipo': f['tipo'],
+        return jsonify({'nombre': nombre, 'foto': _foto_persona_para(nombre),
+                        'tipo': f['tipo'], 'autoridad': f.get('autoridad') or '',
                         'perfil': f['perfil'], 'canales': f['canales'],
                         'centros': sorted(_hd_centros_definidos(f['canales'])),
                         'bio': str((dd or {}).get('bio') or '').strip()[:280],
@@ -7603,7 +7803,8 @@ def api_buscar_candidatos():
             frio = (len(set(chs)) == len(set_b)) and (len(comunes) == len(set_b))
             item = {'cuenta_id': cid, 'nombre': nom, 'canales': chs,
                     'comunes': len(comunes), 'tipo': f['tipo'], 'perfil': f['perfil'],
-                    'foto': '', 'tipo_match': tipo_match,
+                    'autoridad': f.get('autoridad') or '', 'foto': _foto_persona_para(nom),
+                    'tipo_match': tipo_match,
                     'canales_comunes': comunes,
                     'centros': sorted(_hd_centros_definidos(f['canales'])),
                     'centros_comunes': [x for x in sorted(_hd_centros_definidos(f['canales']))

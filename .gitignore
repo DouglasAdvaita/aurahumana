@@ -43,6 +43,7 @@ desktop.ini
 
 # Datos personales LLENOS: solo se publican las plantillas vacias de plantillas/
 /datos.csv
+/datos_exportador.csv
 /fotos_personas.csv
 /datos_sin_analia.csv
 /vinculos.csv
@@ -71,6 +72,7 @@ desktop.ini
 /static/canales_audio/
 /videos_canales/
 /fotos_personas/
+/exportaciones_png/
 # /Publicos/
 /avatares_arquetipos/
 

@@ -33,6 +33,112 @@
         const LINEA_COLOR = {1:'#00C853', 2:'#FFEB3B', 3:'#FF1744', 4:'#4FC3F7', 5:'#000000', 6:'#BA68C8'};
         const BORDE_YIN = '#424242';
         const BORDE_YANG = '#BDBDBD';
+        // ---------- Fuente por navegador y memoria de P1 por fuente ----------
+        function dhFuenteActual() {
+            try {
+                var m = document.cookie.match(/(?:^|;\s*)dh_fuente=([^;]*)/);
+                if (m) return decodeURIComponent(m[1]) || 'datos.csv';
+            } catch (e) {}
+            var fx = document.getElementById('fuente-xlsx-combo');
+            return (fx && fx.value) || 'datos.csv';
+        }
+        function dhKeyP1() { return 'dhP1Inicio::' + dhFuenteActual(); }
+        function dhP1Guardada() {
+            try {
+                var k = dhKeyP1();
+                var v = localStorage.getItem(k);
+                if (v) return v;
+                if (dhFuenteActual() === 'datos.csv') {
+                    var viejo = localStorage.getItem('dhP1Inicio');
+                    if (viejo) { localStorage.setItem(k, viejo); return viejo; }
+                }
+            } catch (e) {}
+            return '';
+        }
+        function dhGuardarP1(nombre) {
+            try {
+                var k = dhKeyP1();
+                if (nombre) localStorage.setItem(k, nombre);
+                else localStorage.removeItem(k);
+            } catch (e) {}
+        }
+        function actualizarBotonAgregar() {
+            var ba = document.getElementById('btn-agregar');
+            if (!ba) return;
+            var requiereCsv = dhFuenteActual() !== 'datos.csv';
+            if (requiereCsv) {
+                ba.setAttribute('aria-disabled', 'true');
+                ba.classList.add('btn-inactivo');
+                ba.title = 'Cambio a Datos.csv para agregar';
+            } else {
+                ba.removeAttribute('aria-disabled');
+                ba.classList.remove('btn-inactivo');
+                ba.title = window._dhTituloAgregar || 'Agrega la persona nueva';
+            }
+        }
+        window._actualizarBotonAgregar = actualizarBotonAgregar;
+
+        function avisarPermanenciaSiCorresponde(fu, est) {
+            try {
+                if (!fu || fu.entorno !== 'render') return;
+                if (est && est.logueado) return;
+                localStorage.setItem('dhDatosAnonimos', '1');
+                if (localStorage.getItem('dhAvisoPermanencia') === '1') return;
+                localStorage.setItem('dhAvisoPermanencia', '1');
+                var av = document.getElementById('aviso-permanencia');
+                if (av) av.style.display = 'flex';
+            } catch (e) {}
+        }
+        window._avisarPermanenciaSiCorresponde = avisarPermanenciaSiCorresponde;
+
+        (function initAvisosPermanencia() {
+            var av = document.getElementById('aviso-permanencia');
+            var avCerrar = document.getElementById('aviso-permanencia-cerrar');
+            if (avCerrar) avCerrar.addEventListener('click', function () { if (av) av.style.display = 'none'; });
+            var avLink = av ? av.querySelector('a[href]') : null;
+            if (avLink) avLink.addEventListener('click', function () { window._dhNavegandoInterno = true; });
+            var modal = document.getElementById('modal-cuenta');
+            function cerrarModal() { if (modal) modal.style.display = 'none'; }
+            var si = document.getElementById('modal-cuenta-si');
+            var no = document.getElementById('modal-cuenta-no');
+            if (si) si.addEventListener('click', function () { window._dhNavegandoInterno = true; window.location = '/cuenta'; });
+            if (no) no.addEventListener('click', cerrarModal);
+            if (modal) modal.addEventListener('click', function (e) { if (e.target === modal) cerrarModal(); });
+            document.addEventListener('click', function (e) {
+                var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+                if (!a) return;
+                var href = a.getAttribute('href') || '';
+                if (href.charAt(0) !== '/' || href.indexOf('/cuenta') === 0) return;
+                try { if (localStorage.getItem('dhDatosAnonimos') !== '1') return; } catch (err) { return; }
+                e.preventDefault();
+                if (modal) modal.style.display = 'flex';
+            }, true);
+            window.addEventListener('beforeunload', function (e) {
+                if (window._dhNavegandoInterno) return;
+                try { if (localStorage.getItem('dhDatosAnonimos') !== '1') return; } catch (err) { return; }
+                e.preventDefault();
+                e.returnValue = 'Lo que agregaste sin cuenta se perderá. ¿Crear una cuenta?';
+                return e.returnValue;
+            });
+            Promise.all([
+                fetch('/api/fuente', { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return null; }),
+                fetch('/api/cuenta/estado', { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return null; })
+            ]).then(function (res) {
+                var fu = res[0], est = res[1];
+                var render = !!(fu && fu.entorno === 'render');
+                var logueado = !!(est && est.logueado);
+                window._dhTituloAgregar = render
+                    ? (logueado ? 'Se guardará en tu cuenta'
+                        : 'Se guardará en datos.csv temporalmente; para conservarlo permanentemente debe crearse una cuenta')
+                    : 'Se guardará en datos.csv';
+                if (logueado) {
+                    try { localStorage.removeItem('dhDatosAnonimos'); localStorage.removeItem('dhAvisoPermanencia'); } catch (e) {}
+                    if (av) av.style.display = 'none';
+                }
+                actualizarBotonAgregar();
+            });
+            actualizarBotonAgregar();
+        })();
         function ensureCapaLineas(svg){
             let g = svg.querySelector('[id="capa_lineas_puertas"]');
             if(!g){
@@ -2258,18 +2364,27 @@
         })();
 
         async function guardarPersona(editar) {
-            // En Render (o sin datos propios) guardar requiere cuenta.
+            const msg = document.getElementById('add-persona-msg');
+            let _fu = null, _est = null;
             try {
-                const fu = await (await fetch('/api/fuente', {cache:'no-store'})).json();
-                const est = await (await fetch('/api/cuenta/estado', {cache:'no-store'})).json();
-                const enRender = !!(fu && fu.entorno === 'render');
-                const sinPropio = !(fu && fu.datos_csv_propio);
-                if ((enRender || sinPropio) && (!est || !est.logueado)) {
-                    window.location = '/cuenta';
+                _fu = await (await fetch('/api/fuente', {cache:'no-store'})).json();
+                _est = await (await fetch('/api/cuenta/estado', {cache:'no-store'})).json();
+            } catch (e) {}
+            if (!editar && _fu && _fu.activo && _fu.activo !== 'datos.csv') {
+                if (!confirm('Cambio a Datos.csv para agregar. ¿Continuar?')) return;
+                try {
+                    const r = await fetch('/api/fuente', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:null})});
+                    if (!r.ok) throw new Error('fuente');
+                    const fx = document.getElementById('fuente-xlsx-combo');
+                    if (fx) fx.value = 'datos.csv';
+                    _fu.activo = 'datos.csv';
+                    try { if (typeof window._actualizarBotonAgregar === 'function') window._actualizarBotonAgregar(); } catch (e) {}
+                } catch (e) {
+                    msg.className = 'err';
+                    msg.textContent = 'No se pudo cambiar a Datos.csv';
                     return;
                 }
-            } catch (e) {}
-            const msg = document.getElementById('add-persona-msg');
+            }
             msg.className = '';
             msg.textContent = 'Enviando...';
             const inpLugar2 = document.getElementById('nuevo-lugar');
@@ -2303,6 +2418,7 @@
                 msg.textContent = editar ? `"${d.nombre}" modificada (13+13).` + (d.perfil ? ` Perfil ${d.perfil}.` : '')
                     : `"${d.nombre}" agregada (13+13).` + (d.perfil ? ` Perfil ${d.perfil}.` : '') +
                     (payload.vinculo_tipo && payload.vinculo_referente ? ` Vínculo ${payload.vinculo_tipo} con ${payload.vinculo_referente} guardado.` : '');
+                if (!editar) { try { window._avisarPermanenciaSiCorresponde(_fu, _est); } catch (e) {} }
                 if (!editar && payload.vinculo_tipo && payload.vinculo_referente) {
                     VINCULOS_DATA.push({ nombre: d.nombre, referente: payload.vinculo_referente,
                         vinc_ref: payload.vinculo_tipo, vinc_jorge: '',
@@ -2453,18 +2569,16 @@
         });
 
         // ---------- Toggle bajo Persona 1: "Agregar persona" + memoria auto de P1 ----------
-        // P1 se guarda sola en localStorage (dhP1Inicio) como P2, sin botón ON/OFF.
+        // P1 se guarda sola en localStorage, una clave por fuente (dhP1Inicio::fuente).
         (function initTogglesP1() {
-            const KEY_INICIO = 'dhP1Inicio';
             const panelAdd = document.querySelector('details.add-persona');
             function refrescar() { /* botón editor eliminado */ }
             // Panel "Agregar persona" queda visible por defecto (sin botón toggle).
-            // Memoria auto P1: guardar cada cambio (igual que P2 con dhP2Inicio).
+            // Memoria auto P1 por fuente: cada planilla recuerda su propia persona.
             if (selectorA) selectorA.addEventListener('change', () => {
                 try {
                     const v = selectorA.value || '';
-                    if (v) localStorage.setItem(KEY_INICIO, v);
-                    else localStorage.removeItem(KEY_INICIO);
+                    dhGuardarP1(v);
                 } catch (e) {}
                 refrescar();
             });
@@ -2515,6 +2629,7 @@
                 if (bm) bm.disabled = !nombre;
                 const ba = $('btn-agregar');
                 if (ba) ba.disabled = !!nombre;
+                try { if (typeof window._actualizarBotonAgregar === 'function') window._actualizarBotonAgregar(); } catch (e) {}
                 const be = $('btn-eliminar');
                 if (be) be.style.display = nombre ? '' : 'none';
             }
@@ -2626,7 +2741,7 @@
                             if (String(VINCULOS_DATA[i].nombre || '').trim().toLowerCase() === String(p1).trim().toLowerCase()) VINCULOS_DATA.splice(i, 1);
                         }
                         delete vincMap[String(p1).trim().toLowerCase()];
-                        try { if (localStorage.getItem('dhP1Inicio') === p1) localStorage.removeItem('dhP1Inicio'); } catch (e) {}
+                        try { if (dhP1Guardada() === p1) dhGuardarP1(''); } catch (e) {}
                     } catch (e) {}
                     limpiarEditor(true);
                     await recargarPuertasPersonas();
@@ -3563,17 +3678,16 @@
             if (window._reponiendoPersonas) return;
             window._reponiendoPersonas = true;
             try {
-                const reponer = (sel, clave) => {
-                    if (!sel || sel.value) return;      // ya hay alguien elegido
-                    let nom = '';
-                    try { nom = localStorage.getItem(clave) || ''; } catch (e) { return; }
-                    if (!nom) return;
+                const reponer = (sel, nom) => {
+                    if (!sel || sel.value || !nom) return;      // ya hay alguien elegido
                     if (![...sel.options].some(o => o.value === nom)) return;
                     sel.value = nom;
                     try { sel.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
                 };
-                reponer(document.getElementById('selector-persona-a'), 'dhP1Inicio');
-                reponer(document.getElementById('selector-persona-b'), 'dhP2Inicio');
+                reponer(document.getElementById('selector-persona-a'), dhP1Guardada());
+                let p2 = '';
+                try { p2 = localStorage.getItem('dhP2Inicio') || ''; } catch (e) {}
+                reponer(document.getElementById('selector-persona-b'), p2);
             } finally {
                 window._reponiendoPersonas = false;
             }
