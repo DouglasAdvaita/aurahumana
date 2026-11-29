@@ -6728,10 +6728,19 @@ _COOKIE_DIAS = 30
 
 
 def _cuenta_actual():
+    # Memoizada por pedido: el candidato llama esto decenas de veces por
+    # persona (vía _foto_persona_para → _perfiles_datos_cuenta) y sin caché
+    # son decenas de consultas a Neon que agotan el timeout de gunicorn.
     try:
+        if has_request_context() and hasattr(g, '_cuenta_actual_cache'):
+            return g._cuenta_actual_cache
         if not _auth.disponible():
-            return None
-        return _auth.cuenta_de_token(request.cookies.get(_COOKIE) or '')
+            val = None
+        else:
+            val = _auth.cuenta_de_token(request.cookies.get(_COOKIE) or '')
+        if has_request_context():
+            g._cuenta_actual_cache = val
+        return val
     except Exception:
         return None
 
