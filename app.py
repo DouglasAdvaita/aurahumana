@@ -2267,6 +2267,36 @@ def _foto_persona_para(nombre):
     return ''
 
 
+def _bio_publica_csv():
+    """nombre_base normalizado -> descripcion desde personas_publicas.csv.
+    Lectura ligera con csv estándar (sin pandas), como _foto_publica_csv."""
+    def _cargar():
+        out = {}
+        try:
+            with open(PUB_CSV_PATH, 'r', encoding='utf-8-sig', newline='') as f:
+                import csv as _csv
+                for row in _csv.DictReader(f, delimiter=';'):
+                    k = str((row or {}).get('nombre_base') or (row or {}).get('nombre') or '').strip().lower()
+                    d = str((row or {}).get('descripcion') or '').strip()
+                    if k and d:
+                        out.setdefault(k, d)
+        except Exception:
+            pass
+        return out
+    return _cache_get(PUB_CSV_PATH, _cargar, key='bio_publicas_csv')
+
+
+def _bio_publica_para(nombre):
+    """Bio (descripción) del catálogo público, por nombre_base ('Nombre 1/3' -> 'Nombre')."""
+    nombre = str(nombre or '').strip()
+    if not nombre:
+        return ''
+    base = _re.sub(r'\s+\d+/\d+\s*$', '', nombre).strip().lower()
+    nombre = nombre.lower()
+    idx = _bio_publica_csv()
+    return idx.get(nombre) or idx.get(base) or ''
+
+
 def _ficha_basica_para_persona(nombre, _df=None, _vinc=None):
     """Ficha BASICO: tipo/autoridad/perfil/definición/centros/canales/puertas para la persona."""
     df=_df if _df is not None else cargar_datos()
@@ -7818,7 +7848,7 @@ def api_buscar_candidatos():
                     'centros': sorted(_hd_centros_definidos(f['canales'])),
                     'centros_comunes': [x for x in sorted(_hd_centros_definidos(f['canales']))
                                         if x in centros_b],
-                    'bio': str((dj or {}).get('bio') or '').strip()[:280],
+                    'bio': str((dj or {}).get('bio') or _bio_publica_para(nom) or '').strip()[:280],
                     'perfil_match': perfil_match, 'fam_match': fam_match,
                     'prio': prio, 'diff': diff, 'frio': frio,
                     'personal': cuantas.get(cid, 1) <= 3}
