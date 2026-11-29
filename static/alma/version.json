@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "1.9.2",
+  "versionCode": 13,
+  "versionName": "1.9.3",
   "apk": "/static/alma/Alma.apk",
-  "notas": "Ir a Buscar del Chat apunta a Buscar; personas quitadas de Me interesa/No vuelven a Nuevos; botones unificados."
+  "notas": "Cuenta: menos espacio; teclado no tapa Comentarios; perfil público Jorge; carga de personas."
 }
