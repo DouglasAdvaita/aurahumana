@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "1.9.3",
+  "versionCode": 14,
+  "versionName": "1.9.4",
   "apk": "/static/alma/Alma.apk",
-  "notas": "Cuenta: menos espacio; teclado no tapa Comentarios; perfil público Jorge; carga de personas."
+  "notas": "Cuenta: se corrigió el espacio vertical que dejaba el botón Desconectar; teclado no tapa Comentarios; Jorge público."
 }
