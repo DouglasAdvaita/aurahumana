@@ -230,6 +230,16 @@ async function traerMapa(){
  const i=t.indexOf('<svg'); mapaSVG=i>=0?t.slice(i):t;
  return mapaSVG;
 }
+function marcarPuertasFicha(box,f){
+ let gates=[...(f.inconscientes||[]),...(f.conscientes||[])].map(Number);
+ if(!gates.length) gates=(f.canales||[]).join('-').split('-').map(Number);
+ const setP=new Set(gates.filter(x=>!isNaN(x)));
+ box.querySelectorAll('[id^="puerta_"]').forEach(el=>{
+  const m=el.id.match(/^puerta_(\d+)_/); if(!m) return;
+  const on=setP.has(parseInt(m[1],10));
+  el.style.opacity=on?'1':'0.15';
+ });
+}
 function pintarMapa(box,canales){
  const set=new Set((canales||[]).map(normCanal));
  box.querySelectorAll('[id^="c"]').forEach(el=>{
@@ -273,6 +283,7 @@ async function abrirFicha(c){
  try{
   $('ficha-mapa').innerHTML=await traerMapa();
   pintarMapa($('ficha-mapa'),f.canales);
+  marcarPuertasFicha($('ficha-mapa'),f);
   const svg=$('ficha-mapa').querySelector('svg');
   if(svg){
    const panel=svg.querySelector('#Capa_panel_planetas'); if(panel) panel.remove();

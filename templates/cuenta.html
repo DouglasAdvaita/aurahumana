@@ -31,6 +31,14 @@
   .aviso{border:1px solid #e8c469;background:#fffdf4}
   .aviso h3{color:#8a6210}
   #card-publico.destacar{box-shadow:0 0 0 2px #cfdcf0}
+  /* Bloques dentro de una misma tarjeta (respaldo) */
+  .bloque{border-top:1px solid var(--borde);margin-top:14px;padding-top:12px}
+  h4{margin:0 0 4px;font-size:13.5px;color:var(--azul)}
+  h4 .etq{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;background:var(--azul-suave);color:var(--azul);border-radius:5px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+  /* Estado vacío */
+  .vacio{border:1px dashed #b9c7d8;background:#f7fafd;border-radius:8px;padding:12px;margin:12px 0}
+  .vacio p{margin:0 0 10px}
+  select:disabled,textarea:disabled{background:#f2f4f7;color:#7b8593}
   .oculto{display:none}
   /* Pestañas acceso */
   .tabs{display:flex;gap:6px;margin-bottom:12px;background:#fff;border:1px solid var(--borde);border-radius:10px;padding:6px}
@@ -146,33 +154,43 @@
     <div class="card">
       <h3>1 · Mis personas en la nube</h3>
       <p class="sub">Puertas, líneas, fecha/hora/lugar y test. Todo privado salvo la persona que elijas como perfil público en el paso 3.</p>
+      <div id="vacio-nube" class="vacio oculto">
+        <p><b>Todavía no hay personas en tu cuenta.</b> Se cargan desde un archivo CSV en el paso 2; después podés traerlas a este navegador con «Traer a este navegador».</p>
+        <button class="prim" id="btn-ir-importar" type="button">Ir a importar mi CSV</button>
+      </div>
+      <div class="tabla-scroll" id="tabla-caja">
+        <table>
+          <thead><tr><th>Persona</th><th>Nacimiento</th><th>Visibilidad</th><th>Actualizado</th><th></th></tr></thead>
+          <tbody id="tabla"><tr><td colspan="5" class="mini">cargando…</td></tr></tbody>
+        </table>
+      </div>
       <div class="acciones">
-        <button class="prim" id="btn-bajar" type="button">Mostrar en RAVE</button>
+        <button class="prim" id="btn-bajar" type="button">Traer a este navegador</button>
         <button id="btn-refrescar" class="sec" type="button">Actualizar lista</button>
       </div>
-      <span class="ayuda">Mostrar en RAVE trae tus personas a este navegador; Actualizar lista recarga la tabla.</span>
-    </div>
-    <div class="card tabla-scroll">
-      <table>
-        <thead><tr><th>Persona</th><th>Nacimiento</th><th>Visibilidad</th><th>Actualizado</th><th></th></tr></thead>
-        <tbody id="tabla"><tr><td colspan="5" class="mini">cargando…</td></tr></tbody>
-      </table>
+      <span class="ayuda">Traer a este navegador copia tus personas desde la nube a RAVE; Actualizar lista recarga la tabla.</span>
     </div>
     <div class="card">
       <h3>2 · Respaldo de mis datos</h3>
-      <p class="sub">CSV con el mismo formato que <b>datos.csv</b> (Nombre;Puerta;Linea;C/I). Sirve para respaldar o pasar tus personas a otra cuenta.</p>
-      <div class="acciones">
-        <button id="btn-exportar">Descargar CSV</button>
+      <p class="sub">Las dos direcciones usan el mismo archivo CSV: <b>Nombre;Puerta;Línea;C/I</b>. Bajarlo solo hace una copia; subirlo carga personas en esta cuenta.</p>
+      <div class="bloque">
+        <h4><span class="etq">Bajar</span>Exportar: guardar una copia</h4>
+        <p class="mini">Descarga un archivo con todas las personas de tu cuenta. No modifica nada: es una copia para tu computadora o para pasarla a otra cuenta.</p>
+        <div class="acciones"><button id="btn-exportar" type="button">Descargar copia (.csv)</button></div>
       </div>
-      <label for="archivo">Archivo CSV para importar</label>
-      <input type="file" id="archivo" accept=".csv,text/csv">
-      <div class="acciones"><button class="prim" id="btn-importar">Importar CSV</button></div>
+      <div class="bloque" id="bloque-importar">
+        <h4><span class="etq">Subir</span>Importar: cargar personas desde un archivo</h4>
+        <p class="mini">Elegí un CSV de tu computadora. Agrega las personas nuevas y actualiza las que ya tenés con el mismo nombre; no borra ninguna.</p>
+        <label for="archivo">Archivo CSV</label>
+        <input type="file" id="archivo" accept=".csv,text/csv">
+        <div class="acciones"><button class="prim" id="btn-importar" type="button">Importar y sumar a mi cuenta</button></div>
+      </div>
     </div>
     <div class="card" id="card-publico">
       <h3>3 · Mi perfil público</h3>
-      <p class="sub">Con una persona en público, otras personas te encuentran en Buscar y pueden escribirte si hay match. Se ve tu nombre, la bio y tu diseño (tipo, perfil, canales). Nunca fecha, hora, lugar ni fotos.</p>
+      <p class="sub">Necesitás al menos una persona en la nube (paso 2). Con una persona en público, otras personas te encuentran en Buscar y pueden escribirte si hay match. Se ve tu nombre, la bio y tu diseño (tipo, perfil, canales). Nunca fecha, hora, lugar ni fotos.</p>
       <label for="p-nombre">Aparecer en Buscar como</label>
-      <select id="p-nombre"><option value="">— Ninguna: no aparecer en Buscar —</option></select>
+      <select id="p-nombre" disabled><option value="">— Primero importá una persona (paso 2) —</option></select>
       <span class="ayuda">El resto de tus personas queda privado. Podés cambiarlo cuando quieras.</span>
       <label for="p-bio">Bio breve <span class="mini" id="bio-count">0/280</span></label>
       <textarea id="p-bio" rows="3" maxlength="280" placeholder="Se sugiere sola según tu diseño; podés cambiarla"></textarea>
@@ -232,17 +250,23 @@ let SUGERIDAS = {};
 function llenarPublico(j){
   const ps = (j && j.personas) || [];
   const act = (j && j.publico) || '';
+  const hay = ps.length > 0;
   SUGERIDAS = {};
   ps.forEach(p=>{ SUGERIDAS[p.nombre] = p.sugerida || ''; });
-  $('p-nombre').innerHTML = '<option value="">— Ninguna: no aparecer en Buscar —</option>'
-    + ps.map(p=>'<option value="'+esc(p.nombre)+'">'+esc(p.nombre)+'</option>').join('');
+  $('p-nombre').innerHTML = hay
+    ? '<option value="">— Ninguna: no aparecer en Buscar —</option>'
+      + ps.map(p=>'<option value="'+esc(p.nombre)+'">'+esc(p.nombre)+'</option>').join('')
+    : '<option value="">— Primero importá una persona (paso 2) —</option>';
   $('p-nombre').value = act;
+  $('p-nombre').disabled = !hay;
+  $('p-bio').disabled = !hay;
   $('p-bio').value = (j && j.bio) || (act ? (SUGERIDAS[act] || '') : '');
   $('p-bio').oninput();
-  $('btn-publico').disabled = !ps.length;
-  $('card-publico').classList.toggle('destacar', !!ps.length && !act);
-  $('p-aviso').textContent = !ps.length
-    ? 'Todavía no tenés personas en la cuenta: importá un CSV o agregá una persona para poder publicarte.'
+  $('btn-publico').disabled = !hay;
+  $('btn-sugerida').disabled = !hay;
+  $('card-publico').classList.toggle('destacar', hay && !act);
+  $('p-aviso').textContent = !hay
+    ? 'Todavía no hay nada que publicar: importá tu CSV en el paso 2 y volvé acá para elegir una persona.'
     : (act ? ('Ahora apareces en Buscar como "'+act+'".')
            : 'Si querés que te encuentren en Buscar, elegí con qué persona aparecer y guardá.');
 }
@@ -279,8 +303,11 @@ async function lista(){
   if(!r.ok){ tb.innerHTML = '<tr><td colspan="5" class="err">'+esc((r.j||{}).error||'Error')+'</td></tr>'; return; }
   const ps = (r.j||{}).perfiles||[];
   PERFILES = ps;
+  $('vacio-nube').classList.toggle('oculto', ps.length > 0);
+  $('tabla-caja').classList.toggle('oculto', !ps.length);
+  $('btn-bajar').disabled = !ps.length;
   cargarPublico();
-  if(!ps.length){ tb.innerHTML = '<tr><td colspan="5" class="mini">Todavía no subiste ninguna persona.</td></tr>'; return; }
+  if(!ps.length){ tb.innerHTML = ''; return; }
   tb.innerHTML = ps.map(p=>{
     const nac = [p.fecha,p.hora,p.lugar].filter(Boolean).join(' · ') || '—';
     const fe = p.updated_at ? String(p.updated_at).slice(0,16).replace('T',' ') : '';
@@ -308,7 +335,13 @@ $('form-login').onsubmit = async (ev)=>{
   msg('Entrando…');
   const r = await api('/api/cuenta/login',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({email:$('l-email').value,pw:$('l-pw').value})});
-  if(r.ok){ msg('Bienvenido.', 'ok'); await pintar(); }
+  if(r.ok){
+    const e = await api('/api/cuenta/mis');
+    if(e.ok && ((e.j||{}).perfiles||[]).length){ window.location.href = '/buscar'; return; }
+    msg('Entraste. Tu cuenta todavía no tiene personas: seguí con el paso 2.', 'ok');
+    await pintar();
+    $('vacio-nube').scrollIntoView({block:'center'});
+  }
   else msg((r.j||{}).error || 'No se pudo entrar', 'err');
 };
 $('form-registro').onsubmit = async (ev)=>{
@@ -391,6 +424,10 @@ $('salir').onclick = async ()=>{
   await pintar();
 };
 $('btn-refrescar').onclick = lista;
+$('btn-ir-importar').onclick = ()=>{
+  $('bloque-importar').scrollIntoView({block:'center'});
+  setTimeout(()=>$('archivo').focus(), 200);
+};
 $('btn-exportar').onclick = ()=>{ window.location = '/api/cuenta/exportar'; };
 $('btn-importar').onclick = async ()=>{
   const f = $('archivo').files[0];
