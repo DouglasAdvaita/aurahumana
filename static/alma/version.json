@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "1.9.4",
+  "versionCode": 15,
+  "versionName": "1.9.5",
   "apk": "/static/alma/Alma.apk",
-  "notas": "Cuenta: se corrigió el espacio vertical que dejaba el botón Desconectar; teclado no tapa Comentarios; Jorge público."
+  "notas": "Cuenta: Respaldar en la nube y Descargar de la nube; ya no se descarga solo al entrar; se conserva el lugar de nacimiento al respaldar."
 }
