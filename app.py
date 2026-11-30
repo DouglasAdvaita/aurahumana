@@ -4078,6 +4078,15 @@ def api_fuente_elegir():
     g._fuente_path = p
     return _con_cookie_fuente(jsonify(_fuente_json()))
 
+def _num_o_previo(v, previo):
+    if v is None or v == '':
+        return previo
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return previo
+
+
 def _cuenta_perfil_desde_payload(data, nombre, previo=None):
     """Valida el payload de Agregar/Modificar y arma el perfil para Neon."""
     es_transito = bool(data.get('transito')) and not data.get('inconscientes')
@@ -4118,8 +4127,10 @@ def _cuenta_perfil_desde_payload(data, nombre, previo=None):
         'fecha': str(data.get('fecha') or '').strip() or previo.get('fecha') or '',
         'hora': str(data.get('hora') or '').strip() or previo.get('hora') or '',
         'lugar': str(data.get('lugar') or '').strip() or previo.get('lugar') or '',
-        'lat': previo.get('lat'), 'lon': previo.get('lon'), 'tz': previo.get('tz'),
-        'tz_name': previo.get('tz_name') or '',
+        'lat': _num_o_previo(data.get('lat'), previo.get('lat')),
+        'lon': _num_o_previo(data.get('lon'), previo.get('lon')),
+        'tz': _num_o_previo(data.get('tz'), previo.get('tz')),
+        'tz_name': str(data.get('tz_name') or '').strip() or previo.get('tz_name') or '',
         'foto': foto,
         'visibilidad': data.get('visibilidad') or previo.get('visibilidad') or 'privado',
         'datos_json': {'inconscientes': incon, 'conscientes': consc,
@@ -7490,6 +7501,10 @@ def _parse_csv_personas(texto):
     i_ci = _idx('c/i', 'ci', 'c-i')
     i_fec, i_hor = _idx('fecha'), _idx('hora')
     i_lug = _idx('lugar')
+    i_lat = _idx('lat', 'latitud')
+    i_lon = _idx('lon', 'longitud')
+    i_tz = _idx('tz', 'utc', 'zona')
+    i_tzn = _idx('tzname', 'tz_name', 'zonaiana')
     if i_nom is None or i_pue is None or i_ci is None:
         return {}, 'Falta alguna columna: Nombre, Puerta, C/I (formato datos.csv)'
     out = {}
@@ -7517,7 +7532,8 @@ def _parse_csv_personas(texto):
         base = 'inconscientes' if estado == 'inconsciente' else 'conscientes'
         d = out.setdefault(nombre, {'inconscientes': [], 'conscientes': [],
                                     'inconscientes_lineas': [], 'conscientes_lineas': [],
-                                    'fecha': '', 'hora': '', 'lugar': ''})
+                                    'fecha': '', 'hora': '', 'lugar': '',
+                                    'lat': '', 'lon': '', 'tz': '', 'tz_name': ''})
         d[base].append(puerta)
         d[base + '_lineas'].append(linea)
         if not d['fecha'] and _g(i_fec):
@@ -7526,6 +7542,14 @@ def _parse_csv_personas(texto):
             d['hora'] = _g(i_hor)
         if not d['lugar'] and _g(i_lug):
             d['lugar'] = _g(i_lug)
+        if not d['lat'] and _g(i_lat):
+            d['lat'] = _g(i_lat)
+        if not d['lon'] and _g(i_lon):
+            d['lon'] = _g(i_lon)
+        if not d['tz'] and _g(i_tz):
+            d['tz'] = _g(i_tz)
+        if not d['tz_name'] and _g(i_tzn):
+            d['tz_name'] = _g(i_tzn)
     return out, None
 
 
@@ -7549,23 +7573,31 @@ def api_cuenta_importar():
         return jsonify({'error': err}), 400
     if not personas:
         return jsonify({'error': 'No se encontraron personas en el CSV'}), 400
-    existentes = {str(p.get('nombre') or '').strip().lower() for p in (_auth.perfiles_de(ct['id']) or [])}
+    _perfiles = _auth.perfiles_de(ct['id']) or []
+    existentes = {str(p.get('nombre') or '').strip().lower() for p in _perfiles}
+    previos = {str(p.get('nombre') or '').strip().lower(): p for p in _perfiles}
     creadas, actualizadas, errores = [], [], []
     for nombre, d in personas.items():
+        previo = previos.get(nombre.lower())
         payload = {'nombre': nombre,
                    'inconscientes': d['inconscientes'], 'conscientes': d['conscientes'],
                    'inconscientes_lineas': d['inconscientes_lineas'],
                    'conscientes_lineas': d['conscientes_lineas'],
-                   'fecha': d['fecha'], 'hora': d['hora'], 'lugar': d['lugar']}
-        perfil, e = _cuenta_perfil_desde_payload(payload, nombre)
+                   'fecha': d['fecha'], 'hora': d['hora'], 'lugar': d['lugar'],
+                   'lat': d.get('lat'), 'lon': d.get('lon'), 'tz': d.get('tz'),
+                   'tz_name': d.get('tz_name')}
+        perfil, e = _cuenta_perfil_desde_payload(payload, nombre, previo)
         if e:
             # Tolera personas con cantidad de puertas distinta de 13 (tránsitos, datos viejos).
             if not d['inconscientes'] or not d['conscientes']:
                 errores.append({'nombre': nombre, 'error': e})
                 continue
             perfil = {'nombre': nombre, 'fecha': d['fecha'], 'hora': d['hora'], 'lugar': d['lugar'],
-                      'lat': None, 'lon': None, 'tz': None, 'tz_name': '',
-                      'visibilidad': 'privado',
+                      'lat': previo.get('lat') if previo else None,
+                      'lon': previo.get('lon') if previo else None,
+                      'tz': previo.get('tz') if previo else None,
+                      'tz_name': (previo.get('tz_name') or '') if previo else '',
+                      'visibilidad': (previo.get('visibilidad') or 'privado') if previo else 'privado',
                       'datos_json': {'inconscientes': d['inconscientes'],
                                      'conscientes': d['conscientes'],
                                      'inconscientes_lineas': d['inconscientes_lineas'],
