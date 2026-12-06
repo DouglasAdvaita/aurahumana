@@ -37,6 +37,17 @@ def _texto(codigo: str) -> str:
     )
 
 
+def _texto_recuperacion(codigo: str) -> str:
+    return (
+        "Hola,\n\n"
+        "Pediste un código para recuperar tu cuenta de Alma. Este es tu código nuevo:\n\n"
+        f"    {codigo}\n\n"
+        "Usalo en la app (Cuenta > Olvidé mi contraseña) para elegir una contraseña nueva.\n"
+        "Este código reemplaza al anterior.\n\n"
+        "Si no pediste este código, ignorá este correo y no lo compartas.\n"
+    )
+
+
 def _smtp_cfg():
     return {
         "host": os.environ.get("SMTP_HOST", "smtp.gmail.com"),
@@ -133,6 +144,13 @@ def enviar_codigo(destinatario: str, codigo: str) -> bool:
     if _brevo_cfg()["key"]:
         return _enviar_brevo(destinatario, ASUNTO, _texto(codigo))
     return _enviar_smtp(destinatario, ASUNTO, _texto(codigo))
+
+
+def enviar_codigo_recuperacion(destinatario: str, codigo: str) -> bool:
+    """Manda un código nuevo para recuperar la cuenta. True si salió, False si no."""
+    if _brevo_cfg()["key"]:
+        return _enviar_brevo(destinatario, ASUNTO, _texto_recuperacion(codigo))
+    return _enviar_smtp(destinatario, ASUNTO, _texto_recuperacion(codigo))
 
 
 # Correo del sitio que recibe los mensajes del formulario de contacto.

@@ -131,6 +131,25 @@ def recuperar(email: str, codigo: str, nueva: str):
         c.close()
 
 
+def generar_codigo_recuperacion(email: str):
+    """Genera un código de recuperación nuevo y guarda su huella. Devuelve (email_norm, codigo) o (email_norm, None) si no existe la cuenta."""
+    email = _norm_email(email)
+    codigo = _codigo_legible()
+    c = _conn_base()
+    try:
+        cur = c.cursor()
+        cur.execute("SELECT id FROM cuentas WHERE email=%s", (email,))
+        r = cur.fetchone()
+        if not r:
+            return email, None
+        cur.execute("UPDATE cuentas SET cod_rec_hash=%s, updated_at=now() WHERE id=%s",
+                    (hash_pass(codigo.replace("-", "").upper()), r[0]))
+        c.commit()
+        return email, codigo
+    finally:
+        c.close()
+
+
 def cambiar_email(email: str, codigo: str, nuevo: str):
     """Cambia el correo de la cuenta usando el código de recuperación."""
     nuevo = _norm_email(nuevo)

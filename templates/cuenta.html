@@ -57,6 +57,22 @@
   table{width:100%;border-collapse:collapse;font-size:13px;min-width:560px}
   th,td{border-bottom:1px solid #eee;padding:8px 6px;text-align:left;vertical-align:top}
   th{background:#f7f9fc;font-size:12px}
+  /* Cartel de espera de la nube (Neon) */
+  #velo-nube{position:fixed;inset:0;z-index:50;background:rgba(26,61,109,.30);display:flex;align-items:center;justify-content:center;padding:16px}
+  #velo-nube.oculto{display:none}
+  .cartel-espera{background:#fff;border:1px solid var(--borde);border-radius:12px;max-width:430px;width:100%;padding:18px 20px 14px;box-shadow:0 18px 50px rgba(20,40,70,.28);position:relative;overflow:hidden}
+  .cartel-espera::before{content:"";position:absolute;left:0;top:0;height:4px;width:100%;background:linear-gradient(90deg,var(--azul),#6b9ad6)}
+  .ce-paso{margin:0;font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--ayuda);font-weight:700}
+  .ce-titulo{margin:5px 0 6px;font-size:18px;line-height:1.25;color:var(--azul)}
+  .ce-texto{margin:0;font-size:13.5px;color:#3d4753;min-height:56px}
+  .ce-punteo{display:flex;gap:7px;margin:16px 0 7px}
+  .ce-punteo i{width:11px;height:11px;border-radius:50%;background:#e3e9f2;transition:background .35s,transform .35s}
+  .ce-punteo i.on{background:var(--azul);transform:scale(1.12)}
+  .ce-punteo i.pulso{animation:ce-pulso 1.1s ease-in-out infinite}
+  @keyframes ce-pulso{0%,100%{opacity:.35}50%{opacity:1}}
+  .ce-pie{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--ayuda)}
+  .ce-nota{margin:10px 0 0;font-size:11.5px;color:var(--ayuda);border-top:1px solid #eef1f5;padding-top:8px}
+  @media(prefers-reduced-motion:reduce){.ce-punteo i,.ce-punteo i.pulso{transition:none;animation:none}}
   @media(max-width:640px){
     main{padding:10px}
     .auth-centro{max-width:none}
@@ -129,6 +145,10 @@
         <p class="sub" style="margin-top:10px">Necesitás el código que guardaste al crear la cuenta.</p>
         <label for="f-email">Correo</label>
         <input id="f-email" type="email" autocomplete="username">
+        <div class="acciones" style="margin-top:8px; margin-bottom:4px">
+          <button class="sec" id="btn-enviar-codigo-rec" type="button">Enviar código por correo</button>
+        </div>
+        <div id="rec-codigo-msg" class="msg" role="status"></div>
         <label for="f-codigo">Código de recuperación</label>
         <input id="f-codigo" class="codigo-entrada" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off">
         <span class="ayuda">Formato: 4 grupos separados por guiones.</span>
@@ -212,11 +232,184 @@
   </div>
   <p class="mini" style="text-align:center;margin:4px 0 18px">Cómo tratamos tus datos: <a href="/privacidad">Privacidad</a></p>
 </main>
+
+<div id="velo-nube" class="oculto" aria-busy="true">
+  <div class="cartel-espera" role="status" aria-live="polite">
+    <p class="ce-paso" id="ce-paso">Conectando</p>
+    <h2 class="ce-titulo" id="ce-titulo">Buscando tu cuenta</h2>
+    <p class="ce-texto" id="ce-texto"></p>
+    <div class="ce-punteo" id="ce-punteo" aria-hidden="true"></div>
+    <div class="ce-pie"><span id="ce-reloj">0 s</span><span id="ce-ref"></span></div>
+    <p class="ce-nota" id="ce-nota"></p>
+  </div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 let PERFILES = [];
 function msg(t, cls){ const m=$('msg'); m.className = cls||''; m.textContent = t||''; if(cls==='err') m.scrollIntoView({block:'nearest',behavior:'smooth'}); }
 async function api(url, opts){ const r = await fetch(url, opts||{}); let j={}; try{ j=await r.json(); }catch(e){} return {ok:r.ok, status:r.status, j}; }
+
+/* Espera de la nube: carteles rotativos y punteo calculado con la última demora medida. */
+const ESPERA_NUBE = (()=>{
+  const velo=$('velo-nube'), tit=$('ce-titulo'), txt=$('ce-texto'), pasoEl=$('ce-paso'),
+        punteo=$('ce-punteo'), reloj=$('ce-reloj'), ref=$('ce-ref'), nota=$('ce-nota');
+  const N = 11;
+  const GUION = {
+    estado:{ base:25000, carteles:[
+      {t:'Buscando tu cuenta', d:'Abrimos tu sesión y miramos qué personas hay guardadas en la nube.'},
+      {t:'Despertando la nube', d:'La base de datos en Neon hiberna cuando no recibe consultas. Tu entrada la está despertando.'},
+      {t:'Abriendo la base de datos', d:'Neon también hiberna. La primera consulta del día tarda más que las siguientes.'},
+      {t:'Revisando tu sesión', d:'Comprobamos si este navegador ya tiene una cuenta abierta y a quién pertenece.'},
+      {t:'Preparando tu cuenta', d:'Ordenamos lo necesario para mostrarte tus personas y tu perfil público.'}
+    ]},
+    lista:{ base:15000, carteles:[
+      {t:'Conectando con la nube', d:'Le pedimos a Neon la lista de personas guardadas en tu cuenta.'},
+      {t:'Leyendo tus personas', d:'Traemos nombre, nacimiento, visibilidad y fecha de la última actualización.'},
+      {t:'Revisando tu perfil público', d:'Vemos con qué persona apareces en Buscar y qué bio tenés guardada.'},
+      {t:'Armando la tabla', d:'Ya falta poco: acomodamos las filas para que puedas trabajar.'}
+    ]},
+    login:{ base:20000, carteles:[
+      {t:'Despertando la nube', d:'Neon abre la base de datos para verificar tu cuenta.'},
+      {t:'Verificando tus datos', d:'Comparamos el correo y la clave con la cuenta guardada.'},
+      {t:'Buscando tus personas', d:'Si la cuenta tiene perfiles, los traemos desde la nube.'},
+      {t:'Entrando', d:'Dejamos la sesión abierta en este navegador.'}
+    ]},
+    registro:{ base:20000, carteles:[
+      {t:'Despertando la nube', d:'Neon abre la base de datos para crear tu cuenta.'},
+      {t:'Creando tu cuenta', d:'Guardamos el correo y la clave en la base de datos.'},
+      {t:'Generando tu código', d:'Preparamos el código de recuperación de cuatro grupos.'},
+      {t:'Enviando el correo', d:'Si el envío está configurado, sale el mensaje con tu código.'}
+    ]},
+    importar:{ base:30000, carteles:[
+      {t:'Recibiendo el archivo', d:'Subimos tu CSV a la nube.'},
+      {t:'Leyendo cada fila', d:'Revisamos Nombre;Puerta;Línea;C/I y detectamos los errores.'},
+      {t:'Guardando en la base', d:'Agregamos las personas nuevas y actualizamos las repetidas.'},
+      {t:'Actualizando tu lista', d:'Volvemos a leer la cuenta para mostrarte el resultado.'}
+    ]},
+    bajar:{ base:15000, carteles:[
+      {t:'Conectando con la nube', d:'Abrimos la base de datos para leer tus perfiles.'},
+      {t:'Copiando tus personas', d:'Pasamos tus perfiles de Neon a este navegador.'},
+      {t:'Dejándolas listas', d:'Quedan disponibles en RAVE al recargar.'}
+    ]},
+    guardar:{ base:9000, carteles:[
+      {t:'Guardando en la nube', d:'Escribimos el cambio en tu cuenta.'},
+      {t:'Actualizando Buscar', d:'Revisamos la visibilidad y la bio que verán otras personas.'},
+      {t:'Confirmando', d:'Volvemos a leer la cuenta para comprobar que quedó bien.'}
+    ]}
+  };
+  let ses = null, ocultarTimer = 0, ocultarRes = null;
+
+  for(let k=0;k<N;k++) punteo.appendChild(document.createElement('i'));
+
+  function estimar(t){
+    const base = (GUION[t] && GUION[t].base) || 20000;
+    try{
+      const v = +localStorage.getItem('rave_nube_ms_'+t);
+      if(v > 1200) return {ms:Math.min(180000, v), medido:true};
+    }catch(e){}
+    return {ms:base, medido:false};
+  }
+  function recordar(t, ms){
+    if(ms < 1200) return;
+    try{
+      const k='rave_nube_ms_'+t, prev=+localStorage.getItem(k)||0;
+      const val = prev>1200 ? Math.round(prev*0.6+ms*0.4) : Math.round(ms);
+      localStorage.setItem(k, String(Math.min(180000, val)));
+    }catch(e){}
+  }
+  function pintarCartel(s){
+    const g = GUION[s.tarea].carteles;
+    const i = Math.min(s.idx, g.length-1);
+    pasoEl.textContent = 'Paso '+(i+1)+' de '+g.length;
+    tit.textContent = g[i].t;
+    txt.textContent = g[i].d;
+    const ms = Date.now()-s.t0;
+    const llenos = Math.min(N-1, Math.floor(ms/(s.est/N)));
+    for(let k=0;k<N;k++){
+      const d = punteo.children[k];
+      d.classList.toggle('on', k < llenos);
+      d.classList.toggle('pulso', k === llenos && ms > s.est);
+    }
+    reloj.textContent = Math.max(0, Math.round(ms/1000))+' s';
+    if(ms > s.est){
+      ref.textContent = 'Sigue en curso';
+      nota.textContent = 'Está tardando más que la última vez. No cierres esta pestaña: el trabajo continúa.';
+    }else{
+      ref.textContent = s.medido ? ('La última vez tardó '+Math.round(s.est/1000)+' s') : 'La primera vez puede tardar 20–60 s';
+      nota.textContent = 'Neon hiberna cuando no recibe consultas: la primera entrada del día es la más lenta.';
+    }
+  }
+  function mostrar(s){
+    if(ses) return false;
+    if(ocultarRes){ clearTimeout(ocultarTimer); const r=ocultarRes; ocultarRes=null; r(); }
+    ses = s;
+    velo.classList.remove('oculto');
+    pintarCartel(s);
+    s.tick = setInterval(()=>pintarCartel(s), 400);
+    const paso = Math.max(3200, Math.min(7000, Math.round(s.est/4)));
+    const rotar = ()=>{
+      if(ses !== s) return;
+      const g = GUION[s.tarea].carteles;
+      if(s.idx < g.length-1){ s.idx++; pintarCartel(s); }
+      s.rot = setTimeout(rotar, paso);
+    };
+    s.rot = setTimeout(rotar, paso);
+    return true;
+  }
+  function cerrar(ok){
+    if(!ses) return Promise.resolve();
+    const s = ses;
+    ses = null;
+    clearInterval(s.tick);
+    clearTimeout(s.rot);
+    if(!ok){ velo.classList.add('oculto'); return Promise.resolve(); }
+    for(let k=0;k<N;k++){
+      punteo.children[k].classList.add('on');
+      punteo.children[k].classList.remove('pulso');
+    }
+    pasoEl.textContent = 'Completado';
+    tit.textContent = 'Listo';
+    txt.textContent = 'La nube respondió. Seguimos.';
+    reloj.textContent = '';
+    ref.textContent = '';
+    nota.textContent = '';
+    return new Promise(res=>{
+      ocultarRes = res;
+      ocultarTimer = setTimeout(()=>{ ocultarRes = null; velo.classList.add('oculto'); res(); }, 500);
+    });
+  }
+  function empezar(tarea){
+    const t0 = Date.now(), est = estimar(tarea);
+    let abierto = false, terminado = false;
+    const espera = setTimeout(()=>{
+      if(terminado) return;
+      abierto = mostrar({tarea, t0, est:est.ms, medido:est.medido, idx:0, tick:0, rot:0});
+    }, 700);
+    return {
+      terminar(ok){
+        if(terminado) return Promise.resolve();
+        terminado = true;
+        clearTimeout(espera);
+        const ms = Date.now()-t0;
+        if(!abierto) return Promise.resolve();
+        recordar(tarea, ms);
+        return cerrar(ok !== false);
+      }
+    };
+  }
+  return {empezar};
+})();
+async function conEspera(tarea, fn){
+  const s = ESPERA_NUBE.empezar(tarea);
+  try{
+    const v = await fn();
+    await s.terminar(!(v && v.ok === false));
+    return v;
+  }catch(e){
+    await s.terminar(false);
+    throw e;
+  }
+}
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function verTab(cual){
   const mapa = {entrar:['tab-entrar','form-login'], crear:['tab-crear','form-registro'], ayuda:['tab-ayuda','form-ayuda']};
@@ -275,30 +468,32 @@ async function cargarPublico(){
   if(r.ok) llenarPublico(r.j||{});
 }
 async function pintar(){
-  const e = await api('/api/cuenta/estado');
-  const j = e.j||{};
-  if(!j.configurado){
-    $('panel-login').classList.remove('oculto');
-    $('panel-cuenta').classList.add('oculto');
-    $('quien').textContent = 'Neon no configurado';
-    msg('Falta DATABASE_URL en el servicio de Render → Environment → Add Environment Variable → DATABASE_URL (connection string de Neon, con sslmode=require) → Save.', 'err');
-    return;
-  }
-  if(j.logueado){
-    $('panel-login').classList.add('oculto');
-    $('panel-cuenta').classList.remove('oculto');
-    $('salir').classList.remove('oculto');
-    $('quien').textContent = j.email || '';
-    await lista();
-  } else {
-    $('panel-login').classList.remove('oculto');
-    $('panel-cuenta').classList.add('oculto');
-    $('salir').classList.add('oculto');
-    $('quien').textContent = 'sin sesión';
-  }
+  await conEspera('estado', async ()=>{
+    const e = await api('/api/cuenta/estado');
+    const j = e.j||{};
+    if(!j.configurado){
+      $('panel-login').classList.remove('oculto');
+      $('panel-cuenta').classList.add('oculto');
+      $('quien').textContent = 'Neon no configurado';
+      msg('Falta DATABASE_URL en el servicio de Render → Environment → Add Environment Variable → DATABASE_URL (connection string de Neon, con sslmode=require) → Save.', 'err');
+      return;
+    }
+    if(j.logueado){
+      $('panel-login').classList.add('oculto');
+      $('panel-cuenta').classList.remove('oculto');
+      $('salir').classList.remove('oculto');
+      $('quien').textContent = j.email || '';
+      await lista(false);
+    } else {
+      $('panel-login').classList.remove('oculto');
+      $('panel-cuenta').classList.add('oculto');
+      $('salir').classList.add('oculto');
+      $('quien').textContent = 'sin sesión';
+    }
+  });
 }
-async function lista(){
-  const r = await api('/api/cuenta/mis');
+async function lista(conEsperaNube){
+  const r = conEsperaNube ? await conEspera('lista', ()=>api('/api/cuenta/mis')) : await api('/api/cuenta/mis');
   const tb = $('tabla');
   if(!r.ok){ tb.innerHTML = '<tr><td colspan="5" class="err">'+esc((r.j||{}).error||'Error')+'</td></tr>'; return; }
   const ps = (r.j||{}).perfiles||[];
@@ -306,7 +501,7 @@ async function lista(){
   $('vacio-nube').classList.toggle('oculto', ps.length > 0);
   $('tabla-caja').classList.toggle('oculto', !ps.length);
   $('btn-bajar').disabled = !ps.length;
-  cargarPublico();
+  await cargarPublico();
   if(!ps.length){ tb.innerHTML = ''; return; }
   tb.innerHTML = ps.map(p=>{
     const nac = [p.fecha,p.hora,p.lugar].filter(Boolean).join(' · ') || '—';
@@ -324,19 +519,19 @@ async function lista(){
   tb.querySelectorAll('[data-borrar]').forEach(b=>{
     b.onclick = async ()=>{
       if(!confirm('¿Quitar "'+b.dataset.borrar+'" de la nube? (no borra tus datos locales)')) return;
-      const r2 = await api('/api/cuenta/borrar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nombre:b.dataset.borrar})});
+      const r2 = await conEspera('guardar', ()=>api('/api/cuenta/borrar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nombre:b.dataset.borrar})}));
       msg(r2.ok?'Quitada de la nube.':'Error al quitar', r2.ok?'ok':'err');
-      await lista();
+      await lista(false);
     };
   });
 }
 $('form-login').onsubmit = async (ev)=>{
   ev.preventDefault();
   msg('Entrando…');
-  const r = await api('/api/cuenta/login',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({email:$('l-email').value,pw:$('l-pw').value})});
+  const r = await conEspera('login', ()=>api('/api/cuenta/login',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:$('l-email').value,pw:$('l-pw').value})}));
   if(r.ok){
-    const e = await api('/api/cuenta/mis');
+    const e = await conEspera('lista', ()=>api('/api/cuenta/mis'));
     if(e.ok && ((e.j||{}).perfiles||[]).length){ window.location.href = '/buscar'; return; }
     msg('Entraste. Tu cuenta todavía no tiene personas: seguí con el paso 2.', 'ok');
     await pintar();
@@ -347,8 +542,8 @@ $('form-login').onsubmit = async (ev)=>{
 $('form-registro').onsubmit = async (ev)=>{
   ev.preventDefault();
   msg('Creando cuenta…');
-  const r = await api('/api/cuenta/registro',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({email:$('r-email').value,pw:$('r-pw').value})});
+  const r = await conEspera('registro', ()=>api('/api/cuenta/registro',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:$('r-email').value,pw:$('r-pw').value})}));
   if(r.ok){
     $('codigo').textContent = (r.j||{}).codigo_recuperacion || '';
     $('caja-codigo').classList.remove('oculto');
@@ -382,6 +577,26 @@ $('btn-descargar').onclick = ()=>{
   setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
 };
 $('btn-ok-codigo').onclick = ()=>{ $('caja-codigo').classList.add('oculto'); };
+$('btn-enviar-codigo-rec').onclick = async ()=>{
+  const email = ($('f-email').value || '').trim();
+  if(!email){ msg('Escribí tu correo primero.', 'err'); return; }
+  const btn = $('btn-enviar-codigo-rec');
+  btn.disabled = true;
+  msg('Enviando código...', '');
+  try {
+    const r = await api('/api/cuenta/enviar_codigo_recuperacion',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email: email})});
+    if(r.ok){
+      msg((r.j && r.j.mensaje) || 'Te enviamos un código nuevo al correo.', 'ok');
+    } else {
+      msg((r.j && r.j.error) || 'No se pudo enviar el código.', 'err');
+    }
+  } catch(e) {
+    msg('No se pudo enviar el código.', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
 $('form-recuperar').onsubmit = async (ev)=>{
   ev.preventDefault();
   const r = await api('/api/cuenta/recuperar',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -423,7 +638,7 @@ $('salir').onclick = async ()=>{
   msg('Sesión cerrada.');
   await pintar();
 };
-$('btn-refrescar').onclick = lista;
+$('btn-refrescar').onclick = ()=>lista(true);
 $('btn-ir-importar').onclick = ()=>{
   $('bloque-importar').scrollIntoView({block:'center'});
   setTimeout(()=>$('archivo').focus(), 200);
@@ -435,7 +650,7 @@ $('btn-importar').onclick = async ()=>{
   msg('Importando…');
   const fd = new FormData();
   fd.append('archivo', f);
-  const r = await api('/api/cuenta/importar', {method:'POST', body:fd});
+  const r = await conEspera('importar', ()=>api('/api/cuenta/importar', {method:'POST', body:fd}));
   if(!r.ok){ msg((r.j||{}).error || 'No se pudo importar', 'err'); return; }
   const j = r.j||{};
   let t = 'Importadas: ' + (j.creadas||[]).length + ' nuevas, ' + (j.actualizadas||[]).length + ' actualizadas.';
@@ -459,19 +674,19 @@ $('btn-sugerida').onclick = ()=>{
 $('btn-publico').onclick = async ()=>{
   const n = $('p-nombre').value;
   msg('Guardando…');
-  const r = await api('/api/cuenta/publico',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({nombre:n, bio: n ? $('p-bio').value : ''})});
+  const r = await conEspera('guardar', ()=>api('/api/cuenta/publico',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({nombre:n, bio: n ? $('p-bio').value : ''})}));
   if(!r.ok){ msg((r.j||{}).error||'No se pudo guardar', 'err'); return; }
   msg(n ? ('Listo: apareces en Buscar como "'+n+'".') : 'Listo: ya no apareces en Buscar.', 'ok');
-  await lista();
+  await lista(false);
 };
 $('btn-bajar').onclick = async ()=>{
   msg('Consultando tus personas…');
-  const r = await api('/api/cuenta/bajar',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const r = await conEspera('bajar', ()=>api('/api/cuenta/bajar',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}));
   if(!r.ok){ msg((r.j||{}).error||'Error', 'err'); return; }
   const n = (r.j||{}).ya_estaban||[];
   msg(n.length ? ('Tenés '+n.length+' persona(s) en la nube. Abrí RAVE y recargá: ya aparecen en el selector.' ) : 'Todavía no tenés personas en la nube.', n.length?'ok':'' );
 };
-pintar();
+pintar().catch(()=>{ msg('No se pudo conectar con la nube. Esperá un momento y recargá la página.', 'err'); });
 </script>
 </body></html>

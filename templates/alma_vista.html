@@ -201,6 +201,10 @@
           <form id="form-recuperar" style="margin-top:8px">
             <label for="rec-email">Correo de la cuenta</label>
             <input id="rec-email" type="email" inputmode="email" placeholder="tu@mail.com" required>
+            <div style="margin-top:8px; margin-bottom:10px">
+              <button class="btn small" type="button" id="btn-enviar-codigo-rec">Enviar código por correo</button>
+              <div id="rec-codigo-msg" class="msg" role="status" style="margin-top:6px"></div>
+            </div>
             <label for="rec-codigo">Código de recuperación</label>
             <input id="rec-codigo" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" required
               style="font-family:ui-monospace,Consolas,monospace;letter-spacing:1px;text-transform:uppercase">
@@ -928,6 +932,22 @@ viewBox="78 -12 380 654">
       }
     } catch (e) {
       setMsg('#auth-msg', e.message || 'No se pudo entrar.', 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function enviarCodigoRecuperacion() {
+    const email = $('#rec-email').value.trim();
+    if (!email) { setMsg('#rec-codigo-msg', 'Escribí tu correo primero.', 'err'); return; }
+    const btn = $('#btn-enviar-codigo-rec');
+    btn.disabled = true;
+    setMsg('#rec-codigo-msg', 'Enviando código...', '');
+    try {
+      const r = await api('/api/cuenta/enviar_codigo_recuperacion', { method: 'POST', body: { email: email } });
+      setMsg('#rec-codigo-msg', (r && r.mensaje) || 'Te enviamos un código nuevo al correo.', 'ok');
+    } catch (e) {
+      setMsg('#rec-codigo-msg', e.message || 'No se pudo enviar el código.', 'err');
     } finally {
       btn.disabled = false;
     }
@@ -1793,6 +1813,7 @@ viewBox="78 -12 380 654">
     });
 
     $('#form-auth').addEventListener('submit', doAuth);
+    $('#btn-enviar-codigo-rec').addEventListener('click', enviarCodigoRecuperacion);
     $('#form-recuperar').addEventListener('submit', doRecuperar);
     $('#btn-logout').addEventListener('click', logout);
     $('#codigo-copiar').addEventListener('click', async () => {

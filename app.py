@@ -7244,6 +7244,29 @@ def api_cuenta_logout():
     return resp
 
 
+@app.route('/api/cuenta/enviar_codigo_recuperacion', methods=['POST'])
+def api_cuenta_enviar_codigo_recuperacion():
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        if not _auth.disponible():
+            return jsonify({'error': 'Neon no configurado'}), 503
+        _auth.init_db()
+        email, codigo = _auth.generar_codigo_recuperacion(data.get('email') or '')
+        if not codigo:
+            # Respuesta genérica para no revelar si el correo existe.
+            return jsonify({'ok': True, 'enviado': False, 'mensaje': 'Si ese correo tiene cuenta, vas a recibir un código.'})
+        try:
+            import mail_cuenta
+            mail_ok = mail_cuenta.enviar_codigo_recuperacion(email, codigo)
+        except Exception:
+            mail_ok = False
+        if not mail_ok:
+            return jsonify({'error': 'No se pudo enviar el correo. Probá de nuevo en un momento.'}), 500
+        return jsonify({'ok': True, 'enviado': True, 'mensaje': 'Te enviamos un código nuevo al correo.'})
+    except Exception as e:
+        return jsonify({'error': str(e)[:300]}), 500
+
+
 @app.route('/api/cuenta/recuperar', methods=['POST'])
 def api_cuenta_recuperar():
     data = request.get_json(force=True, silent=True) or {}
