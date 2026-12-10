@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.2.1",
+  "versionCode": 5,
+  "versionName": "1.2.2",
   "apk": "/static/autosalud/AutoSalud.apk",
-  "notas": "El botón Actualizar ahora responde en el propio pie, sin carteles: si ya estás al día lo dice ahí mismo y solo pregunta cuando hay una versión nueva. Lector de voz y envío incluidos en 1.2.0."
+  "notas": "El botón Actualizar responde en el propio pie, sin carteles: si ya estás al día lo dice ahí mismo y solo pregunta cuando hay una versión nueva. Incluye el lector de voz con resaltado de la oración y el envío del APK."
 }
