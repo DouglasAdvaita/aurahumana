@@ -1,6 +1,6 @@
 {
-  "versionCode": 16,
-  "versionName": "1.9.6",
+  "versionCode": 17,
+  "versionName": "1.9.7",
   "apk": "/descargar-alma?tipo=actualizacion",
-  "notas": "Cuenta: Descargar de la nube empareja por las 26 puertas, no por nombre; no duplica y no borra. Sesión de 180 días que se renueva al usarla."
+  "notas": "Datos: el bloque Canales muestra el nombre de la persona que estás viendo y, con una sola persona, ya no repite el nombre."
 }
