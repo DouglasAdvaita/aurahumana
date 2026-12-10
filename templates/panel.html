@@ -94,6 +94,6 @@ $('btn-post').onclick=async()=>{
   else $('post-msg').textContent=r.j.error||'Error';
 };
 cargarPosts();
-setInterval(cargarPosts,60000);
+setInterval(()=>{ if(document.visibilityState==='visible') cargarPosts(); },60000);
 </script>
 </body></html>

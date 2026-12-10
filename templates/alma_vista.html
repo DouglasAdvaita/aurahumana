@@ -1894,8 +1894,9 @@ viewBox="78 -12 380 654">
     });
 
     setInterval(() => {
+      if (document.hidden) return;
       if (state.tab === 'chat' && state.cuenta && state.chatCon) cargarMensajes();
-    }, 7000);
+    }, 30000);
   }
 
   async function bloquear(cuentaId) {

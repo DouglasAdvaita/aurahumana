@@ -390,7 +390,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape') cerrarFicha();});
 
 // Aviso de matches y mensajes nuevos: solo con la pestaña visible.
 setInterval(()=>{ if(!sesionMuerta&&document.visibilityState==='visible') cargarMatches(true); },60000);
-setInterval(()=>{ if(!sesionMuerta&&document.visibilityState==='visible'&&abierta) cargarChat(true); },30000);
+setInterval(()=>{ if(!sesionMuerta&&document.visibilityState==='visible'&&abierta) cargarChat(true); },60000);
 document.addEventListener('visibilitychange',()=>{
  if(!sesionMuerta&&document.visibilityState==='visible'){ cargarMatches(true); if(abierta) cargarChat(true); }
 });

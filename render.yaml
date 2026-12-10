@@ -10,6 +10,16 @@ services:
       # borra al sincronizar el Blueprint (no queda escrita en el repo).
       - key: DATABASE_URL
         sync: false
+      # Lectura de consumo para los índices del panel admin (solo lectura).
+      - key: NEON_API_KEY
+        sync: false
+      - key: NEON_PROJECT_ID
+        sync: false
+      - key: RENDER_API_KEY
+        sync: false
+      # Ancho de banda incluido en GB según el Billing de Render (opcional).
+      - key: RENDER_BW_LIMITE_GB
+        sync: false
       # Correo del código de recuperación (Gmail + contraseña de aplicación).
       # Las claves se cargan a mano en el panel de Render.
       - key: SMTP_HOST

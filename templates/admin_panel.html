@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Actividad RAVE</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Actividad RAVE</h1>
+    <p>Datos en vivo de Neon &middot; página privada, no enlazada en el sitio</p>
+  </div>
+  <div class="acciones-cabecera">
+    <a class="refrescar" href="{{ url_for('admin.panel', tab=tab) }}">Actualizar</a>
+    <a class="refrescar" href="{{ url_for('admin.entrar', salir=1) }}">Salir</a>
+  </div>
+</header>
+
+<div class="aviso-peligro">
+  <b>PELIGRO:</b> esta página muestra correos, IP y mensajes de personas reales.
+  No la compartas, no la abras en redes públicas y no dejes la sesión abierta.
+  Cada acceso y cada intento fallido queda registrado, y una IP puede quedar bloqueada.
+  {% if not clave_configurada %}
+  <span class="sin-clave">No hay clave configurada (ADMIN_CLAVE en .env): cualquiera que sepa la dirección entra.</span>
+  {% endif %}
+</div>
+
+<nav class="tabs">
+  <a class="{{ 'activo' if tab == 'actividad' }}" href="{{ url_for('admin.panel', tab='actividad') }}">Actividad</a>
+  <a class="{{ 'activo' if tab == 'sesiones' }}" href="{{ url_for('admin.panel', tab='sesiones') }}">Sesiones</a>
+  <a class="{{ 'activo' if tab == 'navegadores' }}" href="{{ url_for('admin.panel', tab='navegadores') }}">Navegadores</a>
+  <a class="{{ 'activo' if tab == 'visitas' }}" href="{{ url_for('admin.panel', tab='visitas') }}">Visitas web</a>
+</nav>
+
+<main>
+{% macro barras(filas) %}
+{% set tope = (filas | map(attribute=1) | max) if filas else 0 %}
+<div class="barras">
+  {% for fila in filas %}
+  <div class="fila">
+    <span class="etq">{{ fila[0] }}</span>
+    <span class="barra"><i style="width: {{ ((fila[1] * 100 / tope) | round(1)) if tope else 0 }}%"></i></span>
+    <span class="val">{{ fila[1] }}</span>
+  </div>
+  {% else %}<p class="vacio">Sin datos.</p>{% endfor %}
+</div>
+{% endmacro %}
+
+{% if error %}<p class="aviso">No se pudo leer la base: {{ error }}</p>{% endif %}
+
+{% if tab == 'actividad' %}
+  <form class="filtros" method="get" action="{{ url_for('admin.panel') }}">
+    <input type="hidden" name="tab" value="actividad">
+    <label>Rango
+      <select name="rango">
+        {% for clave, texto in rangos.items() %}
+        <option value="{{ clave }}" {{ 'selected' if filtros.rango == clave }}>{{ texto }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Tipo
+      <select name="tipo">
+        {% for clave, texto in tipos.items() %}
+        <option value="{{ clave }}" {{ 'selected' if filtros.tipo == clave }}>{{ texto }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="crece">Buscar
+      <input type="search" name="q" value="{{ filtros.q }}" placeholder="correo, nombre, ruta o texto">
+    </label>
+    <button type="submit">Aplicar</button>
+    <a class="boton-suave" href="{{ url_for('admin.panel', tab='actividad', rango=filtros.rango, tipo=filtros.tipo, ocultar=0 if filtros.ocultar else 1) }}">
+      {{ 'Mostrar mis visitas' if filtros.ocultar else 'Ocultar mis visitas' }}
+    </a>
+    <a class="boton-suave" href="{{ url_for('admin.panel', tab='visitas', marcar_ip=1) }}" title="Guarda tu IP ({{ ip_actual }}) para marcarte como «fui yo».">Marcar mi IP</a>
+  </form>
+
+  <p class="nota">Pasá el mouse por una etiqueta o por una tarjeta para leer qué significa cada dato.</p>
+
+  <h2>Ahora</h2>
+  <div class="tarjetas">
+    {% for t in totales %}
+    <div class="tarjeta" title="{{ t.ayuda }}"><b>{{ t.valor }}</b><span>{{ t.etiqueta }}</span></div>
+    {% endfor %}
+  </div>
+
+  <h2>Proyección de uso de Render y Neon</h2>
+  {% if indices %}
+  <div class="tarjetas">
+    {% for p in indices %}
+    <div class="tarjeta" style="border-color: {{ '#c62828' if p.semaforo == 'rojo' else '#ef6c00' if p.semaforo == 'amarillo' else '#2e7d32' if p.semaforo == 'verde' else '#9e9e9e' }}" title="{{ p.titulo }}">
+      <b>{{ p.valor }}</b>
+      <span>{{ p.nombre }}</span>
+      <small>{{ p.detalle }}</small>
+      {% if p.extra %}<small>{{ p.extra }}</small>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="nota">100 % es llegar justo al fin del ciclo y más de 100 % es quedarse corto antes; verde menor que 80, amarillo de 80 a 100 y rojo desde 100. {% if indices[0].provisional %}Durante los primeros 7 días del ciclo la proyección es provisional.{% endif %} Se recalcula como máximo cada una hora.</p>
+  {% endif %}
+
+  <h2>Ritmo de los últimos 7 días</h2>
+  <div class="tarjetas">
+    {% for clave, etiqueta, ayuda in [
+        ('cuentas', 'Cuentas', 'Cuentas creadas en los últimos 7 días, comparadas con los 7 anteriores.'),
+        ('perfiles', 'Perfiles', 'Perfiles creados en los últimos 7 días, comparados con los 7 anteriores.'),
+        ('mensajes', 'Mensajes', 'Mensajes enviados en los últimos 7 días, comparados con los 7 anteriores.'),
+        ('votos', 'Votos', 'Votos emitidos en los últimos 7 días, comparados con los 7 anteriores.'),
+        ('visitas', 'Visitas', 'Entradas a la web en los últimos 7 días, sin contar las tuyas.')] %}
+    {% set valor = ritmo.actual[clave] if ritmo else 0 %}
+    {% set cambio = ritmo[clave] if ritmo else none %}
+    <div class="tarjeta" title="{{ ayuda }}">
+      <b>{{ valor }}</b>
+      <span>{{ etiqueta }}</span>
+      {% if cambio is none %}<em class="delta neutro">sin datos previos</em>
+      {% elif cambio > 0 %}<em class="delta sube">+{{ cambio }}% vs los 7 días previos</em>
+      {% elif cambio < 0 %}<em class="delta baja">{{ cambio }}% vs los 7 días previos</em>
+      {% else %}<em class="delta neutro">igual que los 7 previos</em>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  <h2>Lo que pasó, con nombre y apellido</h2>
+  <div class="listas">
+    <section class="bloque-lista">
+      <h3>Mensajes sin leer <small>{{ totales | selectattr('etiqueta', 'equalto', 'Sin leer') | map(attribute='valor') | first }}</small></h3>
+      {% if sin_leer %}
+      <table class="compacta sinleer">
+        <thead><tr><th>De</th><th>Para</th><th>Texto</th><th>Fecha</th></tr></thead>
+        <tbody>
+          {% for m in sin_leer %}
+          <tr>
+            <td class="correo" title="{{ m.de }}">{{ m.de }}</td>
+            <td class="correo" title="{{ m.para }}">{{ m.para }}</td>
+            <td class="detalle" title="{{ m.texto }}">{{ m.texto }}</td>
+            <td class="fecha">{{ m.fecha }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <a class="mas" href="{{ url_for('admin.panel', tab='actividad', tipo='mensaje', rango=filtros.rango) }}">Ver todos los mensajes</a>
+      {% else %}<p class="vacio">No hay mensajes sin leer.</p>{% endif %}
+    </section>
+
+    <section class="bloque-lista">
+      <h3>Matches <small>{{ totales | selectattr('etiqueta', 'equalto', 'Matches') | map(attribute='valor') | first }}</small></h3>
+      {% if matches %}
+      <table class="compacta matches">
+        <thead><tr><th>Persona A</th><th>Persona B</th><th>Correos</th><th>Fecha</th></tr></thead>
+        <tbody>
+          {% for m in matches %}
+          <tr>
+            <td>{{ m.persona_a }}</td>
+            <td>{{ m.persona_b }}</td>
+            <td class="correo" title="{{ m.correo_a }} / {{ m.correo_b }}">{{ m.correo_a }} / {{ m.correo_b }}</td>
+            <td class="fecha">{{ m.fecha.strftime('%d/%m %H:%M') if m.fecha else '' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <a class="mas" href="{{ url_for('admin.panel', tab='actividad', tipo='voto', rango=filtros.rango) }}">Ver todos los votos</a>
+      {% else %}<p class="vacio">Todavía no hay matches mutuos.</p>{% endif %}
+    </section>
+
+    <section class="bloque-lista">
+      <h3>Bloqueos <small>{{ totales | selectattr('etiqueta', 'equalto', 'Bloqueos') | map(attribute='valor') | first }}</small></h3>
+      {% if bloqueos %}
+      <table class="compacta bloqueos">
+        <thead><tr><th>Quién bloqueó</th><th>A quién</th><th>Fecha</th></tr></thead>
+        <tbody>
+          {% for b in bloqueos %}
+          <tr>
+            <td class="correo" title="{{ b.de }}">{{ b.de }}</td>
+            <td class="correo" title="{{ b.para }}">{{ b.para }}</td>
+            <td class="fecha">{{ b.fecha }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <a class="mas" href="{{ url_for('admin.panel', tab='actividad', tipo='bloqueo', rango=filtros.rango) }}">Ver todos los bloqueos</a>
+      {% else %}<p class="vacio">No hay bloqueos registrados.</p>{% endif %}
+    </section>
+
+    <section class="bloque-lista">
+      <h3>Reportes <small>{{ totales | selectattr('etiqueta', 'equalto', 'Reportes') | map(attribute='valor') | first }}</small></h3>
+      {% if reportes %}
+      <table class="compacta reportes">
+        <thead><tr><th>Quién reportó</th><th>A quién</th><th>Motivo</th><th>Fecha</th></tr></thead>
+        <tbody>
+          {% for r in reportes %}
+          <tr>
+            <td class="correo" title="{{ r.de }}">{{ r.de }}</td>
+            <td class="correo" title="{{ r.para }}">{{ r.para }}</td>
+            <td class="detalle" title="{{ r.motivo }}">{{ r.motivo }}</td>
+            <td class="fecha">{{ r.fecha }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <a class="mas" href="{{ url_for('admin.panel', tab='actividad', tipo='reporte', rango=filtros.rango) }}">Ver todos los reportes</a>
+      {% else %}<p class="vacio">No hay reportes registrados.</p>{% endif %}
+    </section>
+  </div>
+
+  <h2>Cargas de usuarios</h2>
+  <p class="nota">Cada importación de un CSV a una cuenta queda registrada: quién, cuándo, cuántos usuarios nuevos y cuántos actualizados.</p>
+  {% if importaciones %}
+  <div class="tabla-envoltura">
+    <table class="compacta importaciones">
+      <thead>
+        <tr>
+          <th>Fecha</th><th>Quién</th><th title="Personas leídas del archivo.">Total</th>
+          <th title="Perfiles que no existían y se crearon.">Nuevas</th>
+          <th title="Perfiles que ya existían y se actualizaron.">Actualizadas</th>
+          <th title="Personas que ya estaban con otro nombre (mismas 26 puertas).">Conflictos</th>
+          <th title="Personas que el archivo no permitió leer.">Errores</th>
+          <th>Nombres</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for im in importaciones %}
+        <tr>
+          <td class="fecha">{{ im.fecha }}</td>
+          <td class="correo" title="{{ im.email }} · IP {{ im.ip }}">{{ im.email }}</td>
+          <td>{{ im.total }}</td><td>{{ im.creadas }}</td><td>{{ im.actualizadas }}</td>
+          <td>{{ im.conflictos }}</td><td>{{ im.errores }}</td>
+          <td class="detalle" title="{{ im.nombres }}">{{ im.nombres or '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="vacio">Todavía no hay cargas registradas.</p>{% endif %}
+
+  <h2 id="seguridad">Seguridad</h2>
+  <div class="listas">
+    <section class="bloque-lista">
+      <h3>Bloquear una IP</h3>
+      <p class="nota">Sirve si ves intentos raros en la actividad o en los accesos al panel. Tu IP actual es <b>{{ ip_actual }}</b>.</p>
+      <form class="filtros vertical" method="post" action="{{ url_for('admin.baneos') }}">
+        <input type="hidden" name="accion" value="banear">
+        <label>IP <input name="ip" placeholder="203.0.113.10" required></label>
+        <label>Motivo <input name="motivo" placeholder="intento de acceso, abuso..."></label>
+        <label>Horas <input name="horas" type="number" min="0" value="24" title="0 = sin vencimiento"></label>
+        <button type="submit">Banear IP</button>
+      </form>
+      <p class="nota">El bloqueo rige para todo el sitio en menos de un minuto. Nunca se aplica a 127.0.0.1.</p>
+    </section>
+    <section class="bloque-lista">
+      <h3>IPs bloqueadas <small>{{ baneos | length }}</small></h3>
+      {% if baneos %}
+      <table class="compacta bloqueos">
+        <thead><tr><th>IP</th><th>Motivo</th><th>Hasta</th><th></th></tr></thead>
+        <tbody>
+          {% for b in baneos %}
+          <tr>
+            <td><a href="{{ url_for('admin.panel', tab='visitas', ip=b.ip) }}" title="Ver ficha completa de esta IP">{{ b.ip }}</a></td>
+            <td class="detalle" title="{{ b.motivo }}">{{ b.motivo }}</td>
+            <td class="fecha">{{ b.hasta }}</td>
+            <td>
+              <form method="post" action="{{ url_for('admin.baneos') }}">
+                <input type="hidden" name="accion" value="liberar">
+                <input type="hidden" name="ip" value="{{ b.ip }}">
+                <button class="boton-suave" type="submit">Liberar</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="vacio">No hay IPs bloqueadas.</p>{% endif %}
+    </section>
+  </div>
+
+  <h2>Serie diaria ({{ filtros.dias }} días)</h2>
+  {% set tope = (serie | map(attribute='total') | max) if serie else 0 %}
+  <div class="serie">
+    {% for d in serie %}
+    <div class="serie-col" title="{{ d.dia }}: {{ d.total }} eventos ({{ d.cuentas }} cuentas, {{ d.mensajes }} mensajes, {{ d.visitas }} visitas)">
+      <i style="height: {{ ((d.total * 100 / tope) | round(1)) if tope else 0 }}%"></i>
+      <span>{{ d.dia.strftime('%d/%m') }}</span>
+    </div>
+    {% else %}
+    <p class="vacio">Sin actividad en el rango.</p>
+    {% endfor %}
+  </div>
+
+  <h2>Actividad reciente <small>{{ total_eventos }} eventos &middot; página {{ filtros.pagina }} de {{ paginas }}</small></h2>
+  {% if eventos %}
+  <div class="tabla-envoltura">
+    <table class="eventos">
+      <thead>
+        <tr>
+          <th title="Día y hora del evento."><a href="{{ url_for('admin.panel', tab='actividad', rango=filtros.rango, tipo=filtros.tipo, q=filtros.q, orden='fecha', dir='asc' if filtros.orden == 'fecha' and filtros.dir == 'desc' else 'desc', ocultar=1 if filtros.ocultar else 0) }}">Fecha</a></th>
+          <th title="Qué clase de evento es."><a href="{{ url_for('admin.panel', tab='actividad', rango=filtros.rango, tipo=filtros.tipo, q=filtros.q, orden='tipo', dir='asc' if filtros.orden == 'tipo' and filtros.dir == 'desc' else 'desc', ocultar=1 if filtros.ocultar else 0) }}">Tipo</a></th>
+          <th title="Correo de la cuenta o IP del visitante. Debajo, país y compañía cuando es una IP."><a href="{{ url_for('admin.panel', tab='actividad', rango=filtros.rango, tipo=filtros.tipo, q=filtros.q, orden='actor', dir='asc' if filtros.orden == 'actor' and filtros.dir == 'desc' else 'desc', ocultar=1 if filtros.ocultar else 0) }}">Quién</a></th>
+          <th title="Texto del mensaje, nombre del perfil, ruta visitada, motivo del reporte o nombres del voto.">Qué pasó</th>
+          <th title="Resultado del evento. Pasá el mouse por la etiqueta para leer qué significa.">Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in eventos %}
+        <tr>
+          <td class="fecha">{{ e.fecha_txt }}</td>
+          <td><span class="tipo t-{{ e.tipo }}" title="{{ e.tipo_ayuda }}">{{ e.tipo_txt }}</span></td>
+          <td class="actor">
+            <span class="corta" title="{{ e.actor }}">{{ e.actor }}</span>
+            {% if e.origen %}<small class="sub">{{ e.origen }}</small>{% endif %}
+            {% if e.fuente %}<small class="sub"><span class="fuente f-{{ e.fuente }}">{{ e.fuente_txt }}</span>{% if e.navegador %} &middot; nav {{ e.navegador if e.tipo == 'descarga' else e.navegador[:6] }}{% endif %}</small>{% endif %}
+            {% if e.propia %}<span class="yo">fui yo</span>{% endif %}
+          </td>
+          <td class="detalle" title="{{ e.detalle }}">
+            {{ e.detalle }}
+            {% if e.medida_txt %}<small class="sub">Duración: <span class="dur" style="--p:{{ e.medida_pct }}%" title="Barra de tiempo: una hora ocupa todo el ancho.">{{ e.medida_txt }}</span></small>{% endif %}
+          </td>
+          <td>
+            {% if e.estado %}
+            <span class="estado {{ 'mal' if e.estado in ('reporte', 'X') else 'ojo' if e.estado in ('sin leer', 'pendiente', 'privado') else 'bien' }}" title="{{ e.estado_ayuda }}">{{ e.estado }}</span>
+            {% else %}<span class="plano">-</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="paginacion">
+    {% if filtros.pagina > 1 %}
+    <a href="{{ url_for('admin.panel', tab='actividad', rango=filtros.rango, tipo=filtros.tipo, q=filtros.q, orden=filtros.orden, dir=filtros.dir, pagina=filtros.pagina - 1, ocultar=1 if filtros.ocultar else 0) }}">&larr; Anterior</a>
+    {% endif %}
+    <span>Página {{ filtros.pagina }} de {{ paginas }}</span>
+    {% if filtros.pagina < paginas %}
+    <a href="{{ url_for('admin.panel', tab='actividad', rango=filtros.rango, tipo=filtros.tipo, q=filtros.q, orden=filtros.orden, dir=filtros.dir, pagina=filtros.pagina + 1, ocultar=1 if filtros.ocultar else 0) }}">Siguiente &rarr;</a>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="vacio">Sin eventos para estos filtros.</p>
+  {% endif %}
+
+{% elif tab == 'visitas' %}
+  {% set v = visitas %}
+  <p class="nota">
+    IPs propias registradas: {{ v.ips }} &middot;
+    <a href="{{ url_for('admin.panel', tab='visitas', marcar_ip=1) }}">Marcar mi IP actual</a>
+  </p>
+
+  {% if ficha_ip %}
+  {% set f = ficha_ip %}
+  <section class="bloque-lista">
+    <h2>Ficha de la IP {{ f.ip }} {% if f.propia %}<small>(fui yo)</small>{% endif %}</h2>
+    <p class="nota">{{ f.bandera }} {% if f.codigo %}{{ f.codigo }}{% else %}{{ f.pais or 'País sin resolver' }}{% endif %}{% if f.org %} &middot; {{ f.org }}{% endif %} &middot;
+      {% if f.bloqueada %}<b>IP bloqueada</b>{% else %}Sin bloqueo vigente{% endif %} &middot;
+      <a href="{{ url_for('admin.panel', tab='visitas') }}">Volver a todas las visitas</a></p>
+
+    <div class="tarjetas">
+      <div class="tarjeta"><b>{{ f.resumen.total or 0 }}</b><span>Visitas totales</span></div>
+      <div class="tarjeta"><b>{{ f.resumen.d24 or 0 }}</b><span>Últimas 24 h</span></div>
+      <div class="tarjeta"><b>{{ f.resumen.d7 or 0 }}</b><span>Últimos 7 días</span></div>
+      <div class="tarjeta"><b>{{ f.resumen.d30 or 0 }}</b><span>Últimos 30 días</span></div>
+      <div class="tarjeta"><b>{{ f.resumen.rutas or 0 }}</b><span>Rutas distintas</span></div>
+      <div class="tarjeta"><b>{{ f.resumen.cuentas or 0 }}</b><span>Cuentas distintas</span></div>
+      <div class="tarjeta"><b>{{ f.resumen.duracion_media or '0 s' }}</b><span>Duración media</span></div>
+      <div class="tarjeta"><b>{{ f.peso_pct if f.peso_pct is not none else '—' }}{% if f.peso_pct is not none %} %{% endif %}</b><span>Peso estimado del tráfico (30 días)</span></div>
+    </div>
+    <p class="nota">Primera visita: {{ f.resumen.primera or '-' }} &middot; Última: {{ f.resumen.ultima or '-' }}. El peso estimado es la participación de esta IP en las visitas registradas de los últimos 30 días: sirve como proxy del tráfico de Neon, pero los sondeos y consultas de la app no quedan registrados como visitas, así que es una cota baja. El tráfico real del proyecto se lee con la API de Neon en los índices de arriba.</p>
+
+    {% if f.senales %}
+    <h3>Patrones sospechosos o reiterativos</h3>
+    {% for s in f.senales %}
+    <p class="nota" style="border-left: 4px solid {{ '#c62828' if s.fuerte else '#ef6c00' }}; padding-left: .5em;">
+      <b>{{ s.titulo }}.</b> {{ s.detalle }}</p>
+    {% endfor %}
+    {% else %}
+    <p class="nota">Sin patrones sospechosos en los últimos 30 días (ráfagas, repetición de rutas, ritmos mecánicos, escaneo o navegadores cambiantes).</p>
+    {% endif %}
+
+    <h3>Baneos de esta IP</h3>
+    {% if f.baneos %}
+    <table class="compacta bloqueos">
+      <thead><tr><th>Motivo</th><th>Creado</th><th>Hasta</th><th>Estado</th></tr></thead>
+      <tbody>
+        {% for b in f.baneos %}
+        <tr><td class="detalle" title="{{ b.motivo }}">{{ b.motivo or '-' }}</td><td class="fecha">{{ b.creado }}</td><td class="fecha">{{ b.hasta }}</td><td>{{ 'Bloqueada' if b.activo else 'No vigente' }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="vacio">Esta IP nunca fue bloqueada. Ojo: al liberar una IP, su historial de baneos se borra.</p>{% endif %}
+
+    <form class="filtros" method="post" action="{{ url_for('admin.baneos') }}">
+      <input type="hidden" name="accion" value="banear">
+      <input type="hidden" name="ip" value="{{ f.ip }}">
+      <input type="hidden" name="desde" value="{{ f.ip }}">
+      <label class="crece">Motivo <input name="motivo" value="Patrón sospechoso reiterativo"></label>
+      <label>Horas <input name="horas" type="number" min="0" value="24" title="0 = sin vencimiento"></label>
+      <button type="submit">Bloquear esta IP</button>
+    </form>
+    {% if f.bloqueada %}
+    <form class="filtros" method="post" action="{{ url_for('admin.baneos') }}">
+      <input type="hidden" name="accion" value="liberar">
+      <input type="hidden" name="ip" value="{{ f.ip }}">
+      <input type="hidden" name="desde" value="{{ f.ip }}">
+      <button type="submit">Liberar esta IP</button>
+    </form>
+    {% endif %}
+
+    <h3>Visitas por día (últimos 14)</h3>
+    {{ barras(f.por_dia) }}
+
+    <h3>Rutas más repetidas (30 días)</h3>
+    {% if f.paths %}
+    <table class="compacta"><thead><tr><th>Ruta</th><th>Visitas</th></tr></thead>
+      <tbody>{% for p, n in f.paths %}<tr><td class="detalle" title="{{ p }}">{{ p }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>
+    {% else %}<p class="vacio">Sin visitas registradas.</p>{% endif %}
+
+    {% if f.cuentas %}
+    <h3>Cuentas que entraron desde esta IP</h3>
+    <table class="compacta"><thead><tr><th>Cuenta</th><th>Visitas</th><th>Última</th></tr></thead>
+      <tbody>{% for cid, n, ult in f.cuentas %}<tr><td>{{ cid }}</td><td>{{ n }}</td><td class="fecha">{{ ult }}</td></tr>{% endfor %}</tbody></table>
+    {% endif %}
+
+    {% if f.descargas %}
+    <h3>Descargas de la APK desde esta IP</h3>
+    <table class="compacta"><thead><tr><th>Fecha</th><th>Tipo</th><th>Navegador</th></tr></thead>
+      <tbody>{% for fec, tipo, nav in f.descargas %}<tr><td class="fecha">{{ fec }}</td><td>{{ tipo or 'instalación' }}</td><td>{{ nav or '-' }}</td></tr>{% endfor %}</tbody></table>
+    {% endif %}
+
+    <h3>Últimas 50 visitas de esta IP</h3>
+    {% if f.ultimas %}
+    <div class="tabla-envoltura"><table class="eventos visitas">
+      <thead><tr><th>Fecha</th><th>Ruta</th><th>Origen</th><th>Navegador</th><th>Duración</th></tr></thead>
+      <tbody>{% for u in f.ultimas %}<tr><td class="fecha">{{ u.fecha }}</td><td class="detalle" title="{{ u.path }}">{{ u.path }}</td><td>{{ u.fuente_txt }}</td><td>{{ u.navegador or '-' }}</td><td>{{ u.duracion or '-' }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="vacio">Sin visitas registradas para esta IP.</p>{% endif %}
+  </section>
+  {% endif %}
+  {% if v.error %}<p class="aviso">{{ v.error }}</p>{% endif %}
+
+  <div class="tarjetas">
+    {% for t in v.tarjetas %}
+    <div class="tarjeta" title="{{ t.ayuda }}"><b>{{ t.valor }}</b><span>{{ t.etiqueta }}</span></div>
+    {% endfor %}
+  </div>
+
+  <h2>Entradas por día (últimos 14)</h2>
+  {{ barras(v.por_dia) }}
+
+  <h2>Descargas de la APK por día (últimos 14)</h2>
+  {{ barras(v.descargas_dia) }}
+
+  <h2>Origen de las descargas (30 días)</h2>
+  {{ barras(v.descargas_origen) }}
+
+  <h2>Páginas más vistas (30 días)</h2>
+  {{ barras(v.paths) }}
+
+  <h2>Países</h2>
+  {% if v.paises %}
+  <table class="compacta">
+    <thead><tr><th title="País aproximado de la IP del visitante.">País</th><th>Entradas</th></tr></thead>
+    <tbody>{% for p, c in v.paises %}<tr><td>{{ p }}</td><td>{{ c }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="vacio">Sin datos.</p>{% endif %}
+
+  <h2>Últimas entradas</h2>
+  {% if v.ultimas %}
+  <div class="tabla-envoltura">
+    <table class="eventos visitas">
+      <thead>
+        <tr>
+          <th>Fecha</th><th>IP</th><th title="País aproximado según la IP.">País</th>
+          <th title="Empresa o proveedor de internet de la IP.">Compañía</th>
+          <th title="Tiempo con la página abierta, en horas, minutos y segundos.">Duración</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in v.ultimas %}
+        <tr class="{{ 'propia' if f.propia }}">
+          <td class="fecha">{{ f.fecha }}</td>
+          <td title="{{ f.ip }}{% if f.propia %} (tu visita){% endif %} · Origen: {{ f.referer or '-' }} · Navegador: {{ f.ua or '-' }}">
+            <a href="{{ url_for('admin.panel', tab='visitas', ip=f.ip) }}" title="Ver ficha completa de esta IP">{{ f.ip }}</a>
+            <small class="sub"><span class="fuente f-{{ f.fuente }}">{{ f.fuente_txt }}</span>{% if f.navegador %} &middot; nav {{ f.navegador[:6] }}{% endif %}</small>
+            {% if f.propia %}<span class="yo">fui yo</span>{% endif %}
+          </td>
+          <td title="{{ f.pais or 'Sin país' }}">{{ f.bandera }} {% if f.codigo %}{{ f.codigo }}{% else %}{{ f.pais or '-' }}{% endif %}</td>
+          <td class="detalle" title="{{ f.org }}">{{ f.org or '-' }}</td>
+          <td>{% if f.duracion %}<span class="dur" style="--p:{{ f.duracion_pct }}%" title="Barra de tiempo: una hora ocupa todo el ancho.">{{ f.duracion }}</span>{% else %}-{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="vacio">Sin entradas registradas.</p>{% endif %}
+
+{% elif tab == 'sesiones' %}
+  <form class="filtros" method="get" action="{{ url_for('admin.panel') }}">
+    <input type="hidden" name="tab" value="sesiones">
+    <label>Rango
+      <select name="rango">
+        {% for clave, texto in rangos.items() %}
+        <option value="{{ clave }}" {{ 'selected' if filtros.rango == clave }}>{{ texto }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="crece">Buscar persona
+      <input type="search" name="q" value="{{ filtros.q }}" placeholder="correo o IP">
+    </label>
+    <button type="submit">Aplicar</button>
+  </form>
+
+  <p class="nota">Cada tarjeta junta todo lo que hizo una misma persona desde que entró hasta que paró más de 30 minutos: ingreso, páginas, búsquedas, votos, importaciones y demás. Deslizá la tira de lado a lado y pasá el mouse (o enfocá con Tab) por cada emoji para leer qué fue y a qué hora.</p>
+
+  {% if sesiones %}
+    {% for s in sesiones %}
+    <article class="sesion" aria-label="{{ s.aria }}">
+      <div class="sesion-cabecera">
+        <span class="sesion-quien" title="{{ s.quien }}">👤 {{ s.quien }}</span>
+        <span class="sesion-datos" title="Desde el primer evento hasta el último, cuánto duró y cuántos eventos hubo.">{{ s.inicio_txt }} → {{ s.fin_txt }} · {{ s.duracion_txt }} · {{ s.n_eventos }} eventos</span>
+        <span class="sesion-resumen">
+          {% for r in s.resumen %}<span title="{{ r.ayuda }}">{{ r.emoji }} {{ r.n }}</span>{% endfor %}
+        </span>
+      </div>
+      <div class="sesion-lienzo" title="Desplazá horizontalmente para recorrer la sesión completa.">
+        <svg class="sesion-svg" width="{{ s.ancho }}" height="{{ s.alto }}" viewBox="0 0 {{ s.ancho }} {{ s.alto }}" role="img" aria-label="{{ s.aria }}" xmlns="http://www.w3.org/2000/svg">
+          <line class="eje" x1="14" y1="{{ s.eje_y }}" x2="{{ s.ancho - 14 }}" y2="{{ s.eje_y }}"></line>
+          {% for m in s.marcas %}
+          {% if m.pausa %}
+          <g class="pausa-marca">
+            <title>{{ m.min }} minutos sin actividad</title>
+            <line class="pausa-linea" x1="{{ m.x - 22 }}" y1="{{ s.eje_y }}" x2="{{ m.x + 22 }}" y2="{{ s.eje_y }}"></line>
+            <text class="pausa" x="{{ m.x }}" y="{{ s.eje_y + 4 }}" text-anchor="middle">⏳ {{ m.min }} min</text>
+          </g>
+          {% else %}
+          <g class="marca" tabindex="0">
+            <title>{{ m.tooltip }}</title>
+            <line class="palo" x1="{{ m.x }}" y1="{{ s.eje_y }}" x2="{{ m.x }}" y2="{{ m.y_palo }}"></line>
+            <circle class="punto p-{{ m.tipo }}" cx="{{ m.x }}" cy="{{ s.eje_y }}" r="3.5"></circle>
+            <text class="emoji" x="{{ m.x }}" y="{{ m.y_emoji }}" text-anchor="middle">{{ m.emoji }}</text>
+            <text class="etiqueta" x="{{ m.x }}" y="{{ m.y_etiqueta }}" text-anchor="middle">{{ m.pie }}</text>
+          </g>
+          {% endif %}
+          {% endfor %}
+        </svg>
+      </div>
+    </article>
+    {% endfor %}
+  {% else %}
+  <p class="vacio">Sin sesiones con cuenta en este rango. Las visitas anónimas están en «Visitas web».</p>
+  {% endif %}
+{% else %}
+  {% set n = navegadores %}
+  <p class="nota">Un navegador es una marca anónima en la cookie <code>dh_nav</code>. Si esa persona inicia sesión, su recorrido queda unido a la cuenta. Las cuentas de Alma aparecen como «Cuenta», aunque no compartan navegador.</p>
+  {% if n %}
+  <div class="tabla-envoltura">
+    <table class="eventos navegadores">
+      <thead>
+        <tr>
+          <th title="Marca anónima del navegador o cuenta de Alma.">Navegador / cuenta</th>
+          <th>Cuenta</th><th>IP</th><th>País y compañía</th><th>Fuente</th>
+          <th title="Páginas abiertas registradas.">Visitas</th>
+          <th title="Pedidos a la API hechos por esa cuenta o navegador.">Acciones</th>
+          <th>Primera</th><th>Última</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for x in n %}
+        <tr>
+          <td>{% if x.es_cuenta %}Cuenta{% else %}<span class="mono">{{ x.clave[:10] }}</span>{% endif %}</td>
+          <td class="correo" title="{{ x.cuenta }}">{{ x.cuenta or 'sin sesión' }}</td>
+          <td>{{ x.ip or '-' }}</td>
+          <td class="detalle" title="{{ x.origen }}">{{ x.origen or '-' }}</td>
+          <td><span class="fuente f-{{ x.fuente }}">{{ x.fuente_txt }}</span></td>
+          <td>{{ x.visitas }}</td><td>{{ x.acciones }}</td>
+          <td class="fecha">{{ x.primera }}</td><td class="fecha">{{ x.ultima }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="vacio">Todavía no hay navegadores registrados.</p>{% endif %}
+{% endif %}
+</main>
+</body>
+</html>
