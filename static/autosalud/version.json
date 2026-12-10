@@ -1,0 +1,6 @@
+{
+  "versionCode": 3,
+  "versionName": "1.2.0",
+  "apk": "/static/autosalud/AutoSalud.apk",
+  "notas": "Lector con voz del teléfono: reproduce artículos y capítulos, resalta la oración que suena, barra para saltar de frase y control de velocidad. Pie discreto con Actualizar, Enviar y Comentar."
+}

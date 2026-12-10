@@ -22,6 +22,8 @@ venv/
 !/static/alma/*.apk
 # Los APK de AuraHumana también (hoja Actualizar)
 !/static/aurahumana/*.apk
+# El APK de AutoSalud, para el botón Actualizar
+!/static/autosalud/*.apk
 /.idea/
 /app - copia.py
 /* - copia.*
