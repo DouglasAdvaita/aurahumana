@@ -77,3 +77,15 @@ desktop.ini
 
 # Publicador local (no versionar)
 /PUBLICAR.cmd
+
+# Panel privado, seguimiento y seguridad: solo local (no publicar)
+/DASHBOARD.cmd
+/PROTOCOLO_SEGURIDAD.md
+/panel_admin.py
+/seguimiento.py
+/ips_propias.txt
+/emails_propios.txt
+/templates/admin_panel.html
+/templates/admin_entrar.html
+/static/css/admin.css
+/odd/tasks/panel-actividad-legible.md

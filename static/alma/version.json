@@ -1,6 +1,6 @@
 {
   "versionCode": 16,
   "versionName": "1.9.6",
-  "apk": "/static/alma/Alma.apk",
+  "apk": "/descargar-alma?tipo=actualizacion",
   "notas": "Cuenta: Descargar de la nube empareja por las 26 puertas, no por nombre; no duplica y no borra. Sesión de 180 días que se renueva al usarla."
 }

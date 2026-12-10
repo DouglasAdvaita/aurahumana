@@ -11,6 +11,9 @@ def init_db():
         # Migraciones suaves (columnas nuevas sin romper despliegues viejos).
         try:
             cur.execute("ALTER TABLE visitas ADD COLUMN IF NOT EXISTS es_propia BOOLEAN DEFAULT FALSE")
+            cur.execute("ALTER TABLE visitas ADD COLUMN IF NOT EXISTS fuente TEXT DEFAULT ''")
+            cur.execute("ALTER TABLE visitas ADD COLUMN IF NOT EXISTS navegador TEXT DEFAULT ''")
+            cur.execute("ALTER TABLE visitas ADD COLUMN IF NOT EXISTS cuenta_id INTEGER")
         except Exception:
             pass
         try:
@@ -21,6 +24,14 @@ def init_db():
                 apk TEXT,
                 user_agent TEXT
             )""")
+            cur.execute("ALTER TABLE descargas_apk ADD COLUMN IF NOT EXISTS tipo TEXT DEFAULT ''")
+            cur.execute("ALTER TABLE descargas_apk ADD COLUMN IF NOT EXISTS referer TEXT DEFAULT ''")
+            cur.execute("ALTER TABLE descargas_apk ADD COLUMN IF NOT EXISTS navegador TEXT DEFAULT ''")
+            cur.execute("ALTER TABLE descargas_apk ADD COLUMN IF NOT EXISTS idioma TEXT DEFAULT ''")
+        except Exception:
+            pass
+        try:
+            cur.execute("ALTER TABLE descargas_apk ADD COLUMN IF NOT EXISTS fuente TEXT DEFAULT ''")
         except Exception:
             pass
         c.commit()
@@ -46,7 +57,8 @@ def _asegurar():
     except Exception:
         return False
 
-def registrar(ip, path, user_agent, referer, es_propia=False):
+def registrar(ip, path, user_agent, referer, es_propia=False,
+              fuente="", navegador="", cuenta_id=None):
     if not disponible():
         return None
     try:
@@ -54,8 +66,10 @@ def registrar(ip, path, user_agent, referer, es_propia=False):
         try:
             cur = c.cursor()
             cur.execute(
-                "INSERT INTO visitas(ip,path,user_agent,referer,es_propia) VALUES(%s,%s,%s,%s,%s) RETURNING id",
-                (ip[:80], path[:200], user_agent[:300], referer[:300], bool(es_propia)),
+                "INSERT INTO visitas(ip,path,user_agent,referer,es_propia,fuente,navegador,cuenta_id) "
+                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                (ip[:80], path[:200], user_agent[:300], referer[:300], bool(es_propia),
+                 (fuente or "")[:24], (navegador or "")[:40], cuenta_id),
             )
             vid = cur.fetchone()[0]
             c.commit()
@@ -66,7 +80,8 @@ def registrar(ip, path, user_agent, referer, es_propia=False):
         if 'visitas' in str(e).lower() or 'does not exist' in str(e) or 'column' in str(e).lower():
             if _asegurar():
                 try:
-                    return registrar(ip, path, user_agent, referer, es_propia)
+                    return registrar(ip, path, user_agent, referer, es_propia,
+                                     fuente, navegador, cuenta_id)
                 except Exception:
                     return None
         return None
@@ -101,7 +116,26 @@ def cerrar(vid, segundos, ip=None):
         return False
 
 
-def registrar_descarga(ip, apk, user_agent):
+def etiqueta_navegador(ua):
+    """Navegador y sistema a partir del User-Agent, para mostrar en el panel."""
+    ua = ua or ''
+    so = ('Android' if 'Android' in ua else
+          'iPhone' if 'iPhone' in ua else
+          'iPad' if 'iPad' in ua else
+          'Windows' if 'Windows' in ua else
+          'Mac' if 'Macintosh' in ua or 'Mac OS' in ua else
+          'Linux' if 'Linux' in ua else '')
+    nav = ('Edge' if 'Edg/' in ua else
+           'Opera' if 'OPR/' in ua or 'Opera' in ua else
+           'Chrome' if 'Chrome/' in ua or 'CriOS' in ua else
+           'Firefox' if 'Firefox/' in ua or 'FxiOS' in ua else
+           'Safari' if 'Safari/' in ua else '')
+    return ' · '.join(x for x in (nav, so) if x)[:40]
+
+
+def registrar_descarga(ip, apk, user_agent, fuente="", tipo="web",
+                       referer="", navegador="", idioma=""):
+    """tipo: 'web' (instalacion nueva desde el boton) o 'actualizacion' (la app se actualiza sola)."""
     if not disponible():
         return None
     try:
@@ -109,8 +143,10 @@ def registrar_descarga(ip, apk, user_agent):
         try:
             cur = c.cursor()
             cur.execute(
-                "INSERT INTO descargas_apk(ip,apk,user_agent) VALUES(%s,%s,%s) RETURNING id",
-                (ip[:80], apk[:200], user_agent[:300]),
+                "INSERT INTO descargas_apk(ip,apk,user_agent,fuente,tipo,referer,navegador,idioma) "
+                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                (ip[:80], apk[:200], user_agent[:300], (fuente or "")[:24], (tipo or "web")[:20],
+                 (referer or "")[:300], (navegador or "")[:40], (idioma or "")[:16]),
             )
             did = cur.fetchone()[0]
             c.commit()
@@ -127,8 +163,10 @@ def registrar_descarga(ip, apk, user_agent):
                 c = _conn()
                 cur = c.cursor()
                 cur.execute(
-                    "INSERT INTO descargas_apk(ip,apk,user_agent) VALUES(%s,%s,%s) RETURNING id",
-                    (ip[:80], apk[:200], user_agent[:300]),
+                    "INSERT INTO descargas_apk(ip,apk,user_agent,fuente,tipo,referer,navegador,idioma) "
+                    "VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                    (ip[:80], apk[:200], user_agent[:300], (fuente or "")[:24], (tipo or "web")[:20],
+                     (referer or "")[:300], (navegador or "")[:40], (idioma or "")[:16]),
                 )
                 did = cur.fetchone()[0]
                 c.commit()

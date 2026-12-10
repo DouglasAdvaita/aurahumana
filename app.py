@@ -42,7 +42,8 @@ try:
                     'OPENROUTER_API_KEY', 'OPENROUTER_MODEL',
                     'OLLAMA_HOST', 'OLLAMA_MODEL',
                     'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
-                    'BREVO_API_KEY', 'BREVO_FROM', 'BREVO_FROM_NAME', 'ADMIN_PANEL'):
+                    'BREVO_API_KEY', 'BREVO_FROM', 'BREVO_FROM_NAME', 'ADMIN_PANEL',
+                    'ADMIN_CLAVE', 'ADMIN_PANEL_PATH'):
                 os.environ[_k] = _v
 except Exception:
     pass
@@ -6673,12 +6674,27 @@ def api_visita_inicio():
         _yo_token = _os_mod.environ.get('YO_TOKEN', 'alma-yo-secreto')
         data = request.get_json(force=True, silent=True) or {}
         es_propia = (request.cookies.get('alma_yo') == _yo_token) or (request.args.get('yo') == _yo_token) or (str(data.get('yo') or '') == _yo_token)
+        fuente, navegador, cuenta_id = '', '', None
+        try:
+            import seguimiento as _seg
+            fuente = _seg.fuente_de_visita(request)
+            navegador = _seg.nav_de(request)
+        except Exception:
+            pass
+        try:
+            _ct = _cuenta_actual()
+            cuenta_id = (_ct or {}).get('id')
+        except Exception:
+            cuenta_id = None
         vid = _vis.registrar(
             ip,
             str(data.get('path') or request.referrer or '/')[:200],
             (request.headers.get('User-Agent') or '')[:300],
             (request.referrer or '')[:300],
             es_propia=es_propia,
+            fuente=fuente,
+            navegador=navegador,
+            cuenta_id=cuenta_id,
         )
         resp = jsonify({'ok': True, 'id': vid})
         if es_propia:
@@ -6836,7 +6852,7 @@ def pagina_alma():
 
 # ---------- Panel admin secreto (solo URL larga, sin login) ----------
 # No figura en ningún menú ni enlaza desde otra página. Cabecera noindex.
-_ADMIN_PANEL_PATH = '/admin/dh-9f3a7c1e5b2d4f6a8c0e/panel'
+_ADMIN_PANEL_PATH = (os.environ.get('ADMIN_PANEL_PATH') or '/admin/panel').strip()
 import os as _os_mod
 
 _ADMIN_DIR = _os_mod.path.dirname(_os_mod.path.abspath(__file__))
@@ -6885,8 +6901,18 @@ def descargar_alma():
     """Cuenta la descarga del APK de Alma y redirige al archivo."""
     try:
         import visitas_db as _vis
+        try:
+            import seguimiento as _seg
+            fuente = _seg.fuente_actual(request)
+        except Exception:
+            fuente = ''
         _vis.registrar_descarga(_vis.ip_real(request), 'Alma.apk',
-                                (request.headers.get('User-Agent') or '')[:300])
+                                (request.headers.get('User-Agent') or '')[:300],
+                                fuente=fuente,
+                                tipo='actualizacion' if request.args.get('tipo') == 'actualizacion' else 'web',
+                                referer=(request.referrer or '')[:300],
+                                navegador=_vis.etiqueta_navegador(request.headers.get('User-Agent') or ''),
+                                idioma=(request.headers.get('Accept-Language') or '').split(',')[0][:16].strip())
     except Exception:
         pass
     from flask import redirect as _redir
@@ -6925,14 +6951,71 @@ def sitemap_xml():
             '</urlset>\n')
     return Response(body, mimetype='application/xml')
 
-from panel_admin import crear_blueprint as _crear_panel_admin
+if os.environ.get('ADMIN_PANEL') == '1':
+    try:
+        from panel_admin import crear_blueprint as _crear_panel_admin
+        app.register_blueprint(_crear_panel_admin(
+            _ADMIN_PANEL_PATH,
+            ips_propias=_ips_propias,
+            marcar_ip=_marcar_ip,
+            buscar_init=lambda: _buscar_init(),
+        ))
+    except Exception:
+        pass
 
-app.register_blueprint(_crear_panel_admin(
-    _ADMIN_PANEL_PATH,
-    ips_propias=_ips_propias,
-    marcar_ip=_marcar_ip,
-    buscar_init=lambda: _buscar_init(),
-))
+
+# ---------- Seguimiento: fuente de entrada, navegador, acciones y baneos ----------
+try:
+    import seguimiento as _seg
+except Exception:
+    _seg = None
+
+if _seg is not None:
+    @app.before_request
+    def _seg_baneo():
+        try:
+            ip = _seg.ip_de(request)
+            if ip and _seg.esta_baneada(ip):
+                return Response('Acceso bloqueado por seguridad.', status=403, mimetype='text/plain')
+        except Exception:
+            pass
+
+    @app.before_request
+    def _seg_accion():
+        try:
+            if request.method != 'POST':
+                return
+            ruta = request.path or ''
+            if not ruta.startswith('/api/') or ruta in ('/api/visita/inicio', '/api/visita/fin', '/api/contacto'):
+                return
+            ct = _cuenta_actual()
+            datos = dict(
+                cuenta_id=(ct or {}).get('id'),
+                email=(ct or {}).get('email') or '',
+                ip=_seg.ip_de(request),
+                ruta=ruta,
+                fuente=_seg.fuente_actual(request),
+                navegador=_seg.nav_de(request),
+                ua=(request.headers.get('User-Agent') or ''),
+                metodo=request.method,
+            )
+            _rl_threading.Thread(target=_seg.registrar_accion, kwargs=datos, daemon=True).start()
+        except Exception:
+            pass
+
+    @app.after_request
+    def _seg_cookies(resp):
+        try:
+            if request.method == 'GET' and resp.mimetype == 'text/html':
+                seguro = bool(request.is_secure or os.environ.get('RENDER'))
+                if not _seg.nav_de(request):
+                    resp.set_cookie('dh_nav', _seg.nuevo_nav(), max_age=365 * 86400,
+                                    httponly=True, samesite='Lax', secure=seguro)
+                resp.set_cookie('dh_ref', _seg.fuente_actual(request), max_age=3600,
+                                httponly=True, samesite='Lax', secure=seguro)
+        except Exception:
+            pass
+        return resp
 
 @app.route('/api/cuenta/estado')
 def api_cuenta_estado():
@@ -7408,6 +7491,15 @@ def _importar_csv_en_cuenta(ct, texto):
         except Exception as e2:
             errores.extend({'nombre': n, 'error': str(e2)[:150]} for n, _ in a_subir)
     g.perfiles_cuenta = None
+    try:
+        import seguimiento as _seg
+        _seg.registrar_importacion(
+            cuenta_id=ct.get('id'), email=ct.get('email') or '',
+            ip=_seg.ip_de(request), total=len(personas),
+            creadas=creadas, actualizadas=actualizadas,
+            errores=errores, conflictos=conflictos)
+    except Exception:
+        pass
     return {'ok': True, 'creadas': creadas, 'actualizadas': actualizadas,
             'errores': errores, 'conflictos': conflictos, 'total': len(personas)}, 200
 
