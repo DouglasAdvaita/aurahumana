@@ -13,7 +13,7 @@ from pathlib import Path
 from nube_db import _conn as _conn_base
 from nube_db import disponible as _disponible
 
-DIAS_SESION = 30
+DIAS_SESION = 180
 _ITER = 200000
 
 
@@ -199,7 +199,16 @@ def cuenta_de_token(token: str):
         cur.execute("SELECT c.id, c.email FROM sesiones s JOIN cuentas c ON c.id=s.cuenta_id "
                     "WHERE s.token=%s AND s.expira > now()", (token,))
         r = cur.fetchone()
-        return {"id": r[0], "email": r[1]} if r else None
+        if not r:
+            return None
+        # Sesión deslizante: mientras se use, se renueva sola. Solo caduca si
+        # nadie entra durante DIAS_SESION días.
+        cur.execute("UPDATE sesiones SET expira = now() + make_interval(days => %s) "
+                    "WHERE token=%s AND expira < now() + make_interval(days => %s)",
+                    (DIAS_SESION, token, max(1, DIAS_SESION // 2)))
+        if cur.rowcount:
+            c.commit()
+        return {"id": r[0], "email": r[1]}
     finally:
         c.close()
 
@@ -217,7 +226,21 @@ def cerrar_sesion(token: str):
 
 
 # ---------- perfiles de la cuenta ----------
-def subir_perfil(cuenta_id: int, perfil: dict):
+_SQL_UPSERT_PERFIL = (
+    "INSERT INTO perfiles_cuenta(cuenta_id,nombre,fecha,hora,lugar,lat,lon,tz,tz_name,datos_json,visibilidad) "
+    "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+    "ON CONFLICT(cuenta_id,nombre) DO UPDATE SET fecha=EXCLUDED.fecha, hora=EXCLUDED.hora, "
+    "lugar=EXCLUDED.lugar, lat=EXCLUDED.lat, lon=EXCLUDED.lon, tz=EXCLUDED.tz, "
+    "tz_name=EXCLUDED.tz_name, datos_json=EXCLUDED.datos_json, "
+    "visibilidad=EXCLUDED.visibilidad, updated_at=now()"
+)
+
+
+_SQL_UPSERT_PERFIL_MASIVO = _SQL_UPSERT_PERFIL.replace(
+    "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)", "VALUES %s")
+
+
+def _fila_perfil(cuenta_id: int, perfil: dict):
     # Fotos: no se guardan en la nube, solo en la copia local del proyecto.
     perfil = dict(perfil)
     perfil.pop("foto", None)
@@ -229,30 +252,48 @@ def subir_perfil(cuenta_id: int, perfil: dict):
     vis = perfil.get("visibilidad") or "privado"
     if vis not in ("privado", "publico"):
         vis = "privado"
+    return (cuenta_id, perfil.get("nombre", "")[:120], perfil.get("fecha", ""), perfil.get("hora", ""),
+            perfil.get("lugar", ""), perfil.get("lat"), perfil.get("lon"), perfil.get("tz"),
+            perfil.get("tz_name", ""), json.dumps(perfil.get("datos_json") or {}), vis)
+
+
+def subir_perfiles(cuenta_id: int, perfiles):
+    """Sube/actualiza varios perfiles con UNA conexión y una sola confirmación.
+    Antes se abría una conexión por persona: con 130 personas tardaba minutos."""
+    filas = [_fila_perfil(cuenta_id, p) for p in perfiles]
+    if not filas:
+        return 0
     c = _conn_base()
     try:
         cur = c.cursor()
-        cur.execute(
-            "INSERT INTO perfiles_cuenta(cuenta_id,nombre,fecha,hora,lugar,lat,lon,tz,tz_name,datos_json,visibilidad) "
-            "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-            "ON CONFLICT(cuenta_id,nombre) DO UPDATE SET fecha=EXCLUDED.fecha, hora=EXCLUDED.hora, "
-            "lugar=EXCLUDED.lugar, lat=EXCLUDED.lat, lon=EXCLUDED.lon, tz=EXCLUDED.tz, "
-            "tz_name=EXCLUDED.tz_name, datos_json=EXCLUDED.datos_json, "
-            "visibilidad=EXCLUDED.visibilidad, updated_at=now()",
-            (cuenta_id, perfil.get("nombre", "")[:120], perfil.get("fecha", ""), perfil.get("hora", ""),
-             perfil.get("lugar", ""), perfil.get("lat"), perfil.get("lon"), perfil.get("tz"),
-             perfil.get("tz_name", ""), json.dumps(perfil.get("datos_json") or {}), vis))
+        try:
+            from psycopg2.extras import execute_values
+            execute_values(cur, _SQL_UPSERT_PERFIL_MASIVO, filas, page_size=300)
+        except ImportError:
+            cur.executemany(_SQL_UPSERT_PERFIL, filas)
         c.commit()
+        return len(filas)
     finally:
         c.close()
 
 
-def perfiles_de(cuenta_id: int):
+def subir_perfil(cuenta_id: int, perfil: dict):
+    return subir_perfiles(cuenta_id, [perfil])
+
+
+def perfiles_de(cuenta_id: int, ligero: bool = False):
+    """Perfiles de la cuenta. ligero=True omite datos_json (lista rápida para la web);
+    para bajar a Alma o editar hace falta el perfil completo."""
     c = _conn_base()
     try:
         cur = c.cursor()
-        cur.execute("SELECT nombre,fecha,hora,lugar,lat,lon,tz,tz_name,datos_json,visibilidad,updated_at "
-                    "FROM perfiles_cuenta WHERE cuenta_id=%s ORDER BY nombre", (cuenta_id,))
+        if ligero:
+            cur.execute("SELECT nombre,fecha,hora,lugar,visibilidad,updated_at,"
+                        "COALESCE(datos_json->>'bio','') AS bio "
+                        "FROM perfiles_cuenta WHERE cuenta_id=%s ORDER BY nombre", (cuenta_id,))
+        else:
+            cur.execute("SELECT nombre,fecha,hora,lugar,lat,lon,tz,tz_name,datos_json,visibilidad,updated_at "
+                        "FROM perfiles_cuenta WHERE cuenta_id=%s ORDER BY nombre", (cuenta_id,))
         cols = [d[0] for d in cur.description]
         return [dict(zip(cols, r)) for r in cur.fetchall()]
     finally:
@@ -264,6 +305,40 @@ def borrar_perfil(cuenta_id: int, nombre: str):
     try:
         cur = c.cursor()
         cur.execute("DELETE FROM perfiles_cuenta WHERE cuenta_id=%s AND nombre=%s", (cuenta_id, nombre))
+        n = cur.rowcount
+        c.commit()
+        return n
+    finally:
+        c.close()
+
+
+def renombrar_perfil(cuenta_id: int, de: str, a: str):
+    """Renombra un perfil de la cuenta (resuelve conflicto mismo diseño, otro nombre)."""
+    de, a = str(de or '').strip(), str(a or '').strip()
+    if not de or not a:
+        return 0
+    c = _conn_base()
+    try:
+        cur = c.cursor()
+        cur.execute("UPDATE perfiles_cuenta SET nombre=%s, updated_at=now() "
+                    "WHERE cuenta_id=%s AND nombre=%s", (a[:120], cuenta_id, de))
+        n = cur.rowcount
+        c.commit()
+        return n
+    finally:
+        c.close()
+
+
+def borrar_perfiles(cuenta_id: int, nombres):
+    """Quita varios perfiles en una sola operación (espejo de la nube)."""
+    limpios = [str(n)[:120] for n in nombres if str(n or '').strip()]
+    if not limpios:
+        return 0
+    c = _conn_base()
+    try:
+        cur = c.cursor()
+        cur.execute("DELETE FROM perfiles_cuenta WHERE cuenta_id=%s AND nombre = ANY(%s)",
+                    (cuenta_id, limpios))
         n = cur.rowcount
         c.commit()
         return n

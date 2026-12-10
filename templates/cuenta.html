@@ -184,8 +184,10 @@
           <tbody id="tabla"><tr><td colspan="5" class="mini">cargando…</td></tr></tbody>
         </table>
       </div>
+      <p class="mini" id="resumen-nube"></p>
       <div class="acciones">
         <button class="prim" id="btn-bajar" type="button">Traer a este navegador</button>
+        <button id="btn-ver-todas" class="sec oculto" type="button">Ver todas</button>
         <button id="btn-refrescar" class="sec" type="button">Actualizar lista</button>
       </div>
       <span class="ayuda">Traer a este navegador copia tus personas desde la nube a RAVE; Actualizar lista recarga la tabla.</span>
@@ -200,10 +202,19 @@
       </div>
       <div class="bloque" id="bloque-importar">
         <h4><span class="etq">Subir</span>Importar: cargar personas desde un archivo</h4>
+        <div class="acciones oculto" id="acc-local">
+          <button class="prim" id="btn-importar-local" type="button">Subir datos.csv a la nube</button>
+        </div>
+        <p class="mini oculto" id="nota-local">Sube las personas del <b>datos.csv</b> de la carpeta del proyecto, sin abrir ningún diálogo. Agrega las nuevas y actualiza las del mismo nombre.</p>
         <p class="mini">Elegí un CSV de tu computadora. Agrega las personas nuevas y actualiza las que ya tenés con el mismo nombre; no borra ninguna.</p>
         <label for="archivo">Archivo CSV</label>
         <input type="file" id="archivo" accept=".csv,text/csv">
         <div class="acciones"><button class="prim" id="btn-importar" type="button">Importar y sumar a mi cuenta</button></div>
+      </div>
+      <div class="bloque oculto" id="bloque-conflictos">
+        <h4><span class="etq">Revisar</span>Mismo diseño, distinto nombre</h4>
+        <div id="conflictos-tabla"></div>
+        <div class="acciones"><button class="prim" id="btn-aplicar-nombres" type="button">Aplicar nombres marcados</button></div>
       </div>
     </div>
     <div class="card" id="card-publico">
@@ -483,6 +494,9 @@ async function pintar(){
       $('panel-cuenta').classList.remove('oculto');
       $('salir').classList.remove('oculto');
       $('quien').textContent = j.email || '';
+      const hayLocal = !!j.csv_local;
+      $('acc-local').classList.toggle('oculto', !hayLocal);
+      $('nota-local').classList.toggle('oculto', !hayLocal);
       await lista(false);
     } else {
       $('panel-login').classList.remove('oculto');
@@ -492,23 +506,34 @@ async function pintar(){
     }
   });
 }
+let VER_TODAS = false;
 async function lista(conEsperaNube){
-  const r = conEsperaNube ? await conEspera('lista', ()=>api('/api/cuenta/mis')) : await api('/api/cuenta/mis');
+  const r = conEsperaNube ? await conEspera('lista', ()=>api('/api/cuenta/mis?ligero=1')) : await api('/api/cuenta/mis?ligero=1');
   const tb = $('tabla');
   if(!r.ok){ tb.innerHTML = '<tr><td colspan="5" class="err">'+esc((r.j||{}).error||'Error')+'</td></tr>'; return; }
   const ps = (r.j||{}).perfiles||[];
   PERFILES = ps;
+  const yo = (r.j||{}).yo || '';
+  const visibles = VER_TODAS ? ps : ps.filter(p=>yo && p.nombre===yo);
   $('vacio-nube').classList.toggle('oculto', ps.length > 0);
   $('tabla-caja').classList.toggle('oculto', !ps.length);
   $('btn-bajar').disabled = !ps.length;
+  $('resumen-nube').textContent = !ps.length ? ''
+    : (ps.length+' persona(s) en la nube' + (yo ? ' · pública: '+yo : ' · ninguna pública'));
+  $('btn-ver-todas').classList.toggle('oculto', ps.length <= 1);
+  $('btn-ver-todas').textContent = VER_TODAS ? 'Ver solo la pública' : ('Ver todas ('+ps.length+')');
   await cargarPublico();
   if(!ps.length){ tb.innerHTML = ''; return; }
-  tb.innerHTML = ps.map(p=>{
+  if(!visibles.length){
+    tb.innerHTML = '<tr><td colspan="5" class="mini">Ninguna pública todavía. Elegí una en el paso 3 o pulsá «Ver todas».</td></tr>';
+    return;
+  }
+  tb.innerHTML = visibles.map(p=>{
     const nac = [p.fecha,p.hora,p.lugar].filter(Boolean).join(' · ') || '—';
     const fe = p.updated_at ? String(p.updated_at).slice(0,16).replace('T',' ') : '';
     let dj = p.datos_json;
     if(typeof dj === 'string'){ try{ dj = JSON.parse(dj); }catch(e){ dj = {}; } }
-    const bio = (dj && dj.bio) || '';
+    const bio = (dj && dj.bio) || p.bio || '';
     return '<tr><td data-t="Persona"><b>'+esc(p.nombre)+'</b>'
       +(bio?'<div class="mini">'+esc(String(bio).slice(0,90))+'</div>':'')
       +'</td><td data-t="Nacimiento">'+esc(nac)+'</td>'
@@ -639,6 +664,7 @@ $('salir').onclick = async ()=>{
   await pintar();
 };
 $('btn-refrescar').onclick = ()=>lista(true);
+$('btn-ver-todas').onclick = ()=>{ VER_TODAS = !VER_TODAS; lista(false); };
 $('btn-ir-importar').onclick = ()=>{
   $('bloque-importar').scrollIntoView({block:'center'});
   setTimeout(()=>$('archivo').focus(), 200);
@@ -657,6 +683,51 @@ $('btn-importar').onclick = async ()=>{
   if((j.errores||[]).length) t += ' Con error: ' + j.errores.map(e=>e.nombre).join(', ') + '.';
   msg(t, (j.errores||[]).length ? 'err' : 'ok');
   await lista();
+};
+$('btn-importar-local').onclick = async ()=>{
+  msg('Revisando datos.csv…');
+  const v = await api('/api/cuenta/importar_local', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({ver:true})});
+  if(!v.ok){ msg((v.j||{}).error || 'No se pudo leer datos.csv', 'err'); return; }
+  const jv = v.j||{};
+  if(!confirm('Se subirán '+jv.personas+' personas de datos.csv ('+jv.en_nube+' hay en la nube). '
+      + 'No se borra ninguna.\n\n¿Seguir?')){ msg(''); return; }
+  msg('Subiendo datos.csv…');
+  const r = await conEspera('importar', ()=>api('/api/cuenta/importar_local', {method:'POST',
+    headers:{'Content-Type':'application/json'}, body:'{}'}));
+  if(!r.ok){ msg((r.j||{}).error || 'No se pudo subir datos.csv', 'err'); return; }
+  const j = r.j||{};
+  let t = 'Subí datos.csv: ' + (j.creadas||[]).length + ' nuevas, ' + (j.actualizadas||[]).length + ' actualizadas.';
+  if((j.errores||[]).length) t += ' Con error: ' + j.errores.map(e=>e.nombre).join(', ') + '.';
+  msg(t, (j.errores||[]).length ? 'err' : 'ok');
+  pintarConflictos(j.conflictos||[]);
+  await lista(false);
+};
+function pintarConflictos(cs){
+  window.__CONFLICTOS = cs;
+  const caja = $('bloque-conflictos');
+  caja.classList.toggle('oculto', !cs.length);
+  if(!cs.length){ $('conflictos-tabla').innerHTML = ''; return; }
+  $('conflictos-tabla').innerHTML =
+    '<p class="mini">Las mismas 26 puertas aparecen con dos nombres. Marcá el que querés dejar en la nube.</p>'
+    + cs.map((c,i)=>'<label class="mini" style="display:flex;gap:8px;align-items:center;padding:4px 0">'
+      + '<input type="checkbox" data-conf="'+i+'" checked> '
+      + '<span>datos.csv: <b>'+esc(c.csv)+'</b> · en la nube: <b>'+esc(c.nube)+'</b></span></label>').join('');
+}
+$('btn-aplicar-nombres').onclick = async ()=>{
+  const cs = window.__CONFLICTOS || [];
+  const marcados = Array.from(document.querySelectorAll('#conflictos-tabla [data-conf]'))
+    .filter(c=>c.checked).map(c=>cs[+c.getAttribute('data-conf')]);
+  if(!marcados.length){ msg('No marcaste ninguno.', 'err'); return; }
+  let ok=0, err=0;
+  for(const c of marcados){
+    const r = await api('/api/cuenta/renombrar',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({de:c.nube, a:c.csv})});
+    if(r.ok) ok++; else err++;
+  }
+  msg('Nombres aplicados: '+ok+(err?', con error: '+err:'')+'.', err?'err':'ok');
+  pintarConflictos([]);
+  await lista(false);
 };
 $('p-nombre').onchange = ()=>{
   const n = $('p-nombre').value;

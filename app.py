@@ -42,7 +42,7 @@ try:
                     'OPENROUTER_API_KEY', 'OPENROUTER_MODEL',
                     'OLLAMA_HOST', 'OLLAMA_MODEL',
                     'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
-                    'BREVO_API_KEY', 'BREVO_FROM', 'BREVO_FROM_NAME'):
+                    'BREVO_API_KEY', 'BREVO_FROM', 'BREVO_FROM_NAME', 'ADMIN_PANEL'):
                 os.environ[_k] = _v
 except Exception:
     pass
@@ -6765,7 +6765,7 @@ def api_nube_mis():
 import auth_db as _auth
 
 _COOKIE = 'dh_sesion'
-_COOKIE_DIAS = 30
+_COOKIE_DIAS = 180
 
 
 def _cuenta_actual():
@@ -6925,261 +6925,14 @@ def sitemap_xml():
             '</urlset>\n')
     return Response(body, mimetype='application/xml')
 
-@app.route(_ADMIN_PANEL_PATH)
-def admin_panel():
-    if os.environ.get('ADMIN_PANEL') != '1':
-        return Response('No disponible.', mimetype='text/plain'), 404
-    import sys as _dbg_sys
-    _dbg_sys.stderr.write("DEBUG: admin_panel entered\n"); _dbg_sys.stderr.flush()
-    """Dashboard de actividad de Alma: cuentas, matches, mensajes, bloqueos, reportes."""
-    def esc(v):
-        s = '' if v is None else str(v)
-        return (s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-                .replace('"', '&quot;'))
+from panel_admin import crear_blueprint as _crear_panel_admin
 
-    def tabla(cols, filas):
-        if not filas:
-            return '<p class="vacio">Sin datos todavía.</p>'
-        h = ''.join(f'<th>{esc(c)}</th>' for c in cols)
-        cuerpo = ''.join('<tr>' + ''.join(f'<td>{esc(c)}</td>' for c in f) + '</tr>' for f in filas)
-        return f'<table><thead><tr>{h}</tr></thead><tbody>{cuerpo}</tbody></table>'
-
-    def barras(filas):
-        if not filas:
-            return '<p class="vacio">Sin datos todavia.</p>'
-        tope = max((f[1] or 0) for f in filas) or 1
-        out = []
-        for etiqueta, valor in filas:
-            pct = int(round((valor or 0) * 100 / tope))
-            out.append(f'<div class="fila"><span class="etq">{esc(etiqueta)}</span>'
-                       f'<span class="barra"><i style="width:{pct}%"></i></span>'
-                       f'<span class="val">{esc(valor)}</span></div>')
-        return '<div class="barras">' + ''.join(out) + '</div>'
-
-    def tarjetas_html(lista):
-        return ''.join(f'<div class="tarjeta"><b>{esc(v)}</b><span>{esc(t)}</span></div>' for t, v in lista)
-
-    def tabla_visitas(cols, filas, ips_prop):
-        if not filas:
-            return '<p class="vacio">Sin datos todavia.</p>'
-        h = ''.join(f'<th>{esc(c)}</th>' for c in cols)
-        cuerpo = ''
-        ncol = len(cols)
-        for f in filas:
-            ip = f[1] if len(f) > 1 else ''
-            es_propia = (ip in ips_prop) or (len(f) > 8 and bool(f[8]))
-            cls = 'propia' if es_propia else ''
-            atr = f' class="{cls}"' if cls else ''
-            celdas = list(f)[:ncol]
-            if es_propia and len(celdas) > 1:
-                celdas[1] = f"{ip} (yo)"
-            cuerpo += '<tr' + atr + '>' + ''.join(f'<td>{esc(c)}</td>' for c in celdas) + '</tr>'
-        return f'<table><thead><tr>{h}</tr></thead><tbody>{cuerpo}</tbody></table>'
-
-    def num(cur, sql, args=()):
-        try:
-            cur.execute(sql, args)
-            r = cur.fetchone()
-            return r[0] if r and r[0] is not None else 0
-        except Exception:
-            return 0
-
-    ips_propias = _ips_propias()
-    emails_propios = _emails_propios()
-    ocultar_yo = (request.args.get('ocultar') == 'yo')
-
-    import sys as _dbg_sys2
-    _dbg_sys2.stderr.write("DEBUG: before try\n"); _dbg_sys2.stderr.flush()
-    try:
-        _dbg_sys2.stderr.write("DEBUG: importing nube_db\n"); _dbg_sys2.stderr.flush()
-        from nube_db import _conn as _c
-        _dbg_sys2.stderr.write("DEBUG: calling _buscar_init\n"); _dbg_sys2.stderr.flush()
-        _buscar_init()
-        _dbg_sys2.stderr.write("DEBUG: _buscar_init done\n"); _dbg_sys2.stderr.flush()
-        c = _c()
-        _dbg_sys2.stderr.write("DEBUG: _c() done\n"); _dbg_sys2.stderr.flush()
-        _buscar_init()
-        c = _c()
-        try:
-            cur = c.cursor()
-            total_cuentas = num(cur, "SELECT count(*) FROM cuentas")
-            con_perfil = num(cur, "SELECT count(DISTINCT cuenta_id) FROM perfiles_cuenta")
-            publicos = num(cur, "SELECT count(*) FROM perfiles_cuenta WHERE visibilidad='publico'")
-            sesiones = num(cur, "SELECT count(*) FROM sesiones WHERE expira > now()")
-            n_mensajes = num(cur, "SELECT count(*) FROM buscar_mensajes")
-            no_leidos = num(cur, "SELECT count(*) FROM buscar_mensajes WHERE leido_at IS NULL")
-            n_votos = num(cur, "SELECT count(*) FROM buscar_votos")
-            n_matches = num(cur, "SELECT count(*) FROM buscar_votos v WHERE v.valor='=' AND EXISTS "
-                                 "(SELECT 1 FROM buscar_votos w WHERE w.de_cuenta=v.a_cuenta "
-                                 "AND w.de_nombre=v.a_nombre AND w.a_nombre=v.de_nombre AND w.valor='=')") // 2
-            n_bloqueos = num(cur, "SELECT count(*) FROM buscar_bloqueos")
-            n_reportes = num(cur, "SELECT count(*) FROM buscar_reportes")
-            msg_24h = num(cur, "SELECT count(*) FROM buscar_mensajes WHERE created_at > now() - interval '24 hours'")
-
-            cur.execute("SELECT id, email, created_at FROM cuentas ORDER BY id DESC LIMIT 25")
-            ult_cuentas = cur.fetchall()
-            ult_cuentas = [(r[0], ((r[1] or '') + ' (yo)') if ((r[1] or '').lower() in emails_propios) else r[1], r[2]) for r in (ult_cuentas or [])]
-            cur.execute("SELECT c.email, count(p.id) FROM cuentas c "
-                        "LEFT JOIN perfiles_cuenta p ON p.cuenta_id=c.id "
-                        "GROUP BY c.id, c.email ORDER BY count(p.id) DESC, c.id DESC LIMIT 15")
-            top_perfiles = cur.fetchall()
-            cur.execute("SELECT m.created_at, de.email, a.email, left(m.texto, 90), m.leido_at "
-                        "FROM buscar_mensajes m "
-                        "JOIN cuentas de ON de.id=m.de_cuenta JOIN cuentas a ON a.id=m.a_cuenta "
-                        "ORDER BY m.id DESC LIMIT 30")
-            ult_msgs = cur.fetchall()
-            cur.execute("SELECT r.created_at, de.email, a.email, left(r.motivo, 120) FROM buscar_reportes r "
-                        "JOIN cuentas de ON de.id=r.de_cuenta JOIN cuentas a ON a.id=r.a_cuenta "
-                        "ORDER BY r.id DESC LIMIT 20")
-            ult_rep = cur.fetchall()
-            cur.execute("SELECT b.created_at, de.email, a.email FROM buscar_bloqueos b "
-                        "JOIN cuentas de ON de.id=b.de_cuenta JOIN cuentas a ON a.id=b.a_cuenta "
-                        "ORDER BY b.created_at DESC LIMIT 20")
-            ult_bloq = cur.fetchall()
-        finally:
-            c.close()
-    except Exception as e:
-        return Response(f'<h1>Panel admin</h1><p>Error: {esc(e)[:300]}</p>',
-                        mimetype='text/html', headers={'X-Robots-Tag': 'noindex'})
-
-    tarjetas = [
-        ('Cuentas', total_cuentas), ('Con perfil', con_perfil),
-        ('Públicos', publicos), ('Sesiones activas', sesiones),
-        ('Mensajes', n_mensajes), ('No leídos', no_leidos),
-        ('Votos', n_votos), ('Matches', n_matches),
-        ('Bloqueos', n_bloqueos), ('Reportes', n_reportes),
-        ('Mensajes 24 h', msg_24h),
-    ]
-
-    tab = (request.args.get('tab') or 'actividad').strip().lower()
-    if tab not in ('actividad', 'visitas'):
-        tab = 'actividad'
-
-    if request.args.get('marcar_ip') == '1':
-        _ip = (request.headers.get('X-Forwarded-For') or '').split(',')[0].strip() or (request.remote_addr or '')
-        _marcar_ip(_ip)
-        from flask import redirect as _redir
-        return _redir(_ADMIN_PANEL_PATH + '?tab=visitas')
-
-    # ---- Datos de visitas (entradas a la web en Render) ----
-    v_tarjetas, v_por_dia, v_paths, v_paises, v_ultimas = [], [], [], [], []
-    v_descargas_dia = []
-    if tab == 'visitas':
-        try:
-            import visitas_db as _vis
-            try:
-                _vis.init_db()
-            except Exception:
-                pass
-            from nube_db import _conn as _c2
-            c2 = _c2()
-            try:
-                cur = c2.cursor()
-                _ips_list = sorted(ips_propias)
-                _ph = ",".join(["%s"] * len(_ips_list)) if _ips_list else ""
-                _excl = (" AND ip NOT IN (" + _ph + ")") if _ips_list else ""
-                _args = tuple(_ips_list)
-                v_hoy = num(cur, "SELECT count(*) FROM visitas WHERE created_at::date = CURRENT_DATE" + _excl, _args)
-                v_24 = num(cur, "SELECT count(*) FROM visitas WHERE created_at > now() - interval '24 hours'" + _excl, _args)
-                v_7 = num(cur, "SELECT count(*) FROM visitas WHERE created_at > now() - interval '7 days'" + _excl, _args)
-                v_30 = num(cur, "SELECT count(*) FROM visitas WHERE created_at > now() - interval '30 days'" + _excl, _args)
-                v_total = num(cur, "SELECT count(*) FROM visitas WHERE 1=1" + _excl, _args)
-                v_ips = num(cur, "SELECT count(DISTINCT ip) FROM visitas WHERE created_at > now() - interval '24 hours'" + _excl, _args)
-                v_propias = num(cur, "SELECT count(*) FROM visitas WHERE es_propia=TRUE OR ip IN (" + (_ph or "NULL") + ")", _args if _ips_list else ())
-                v_media = num(cur, "SELECT round(avg(duracion_seg)) FROM visitas WHERE duracion_seg IS NOT NULL AND duracion_seg > 0 AND created_at > now() - interval '30 days'")
-                v_descargas = _vis.descargas_totales()
-                v_tarjetas = [
-                    ('Hoy', v_hoy), ('Ultimas 24 h', v_24), ('7 dias', v_7), ('30 dias', v_30),
-                    ('Total historico', v_total), ('IPs distintas 24 h', v_ips),
-                    ('Duracion media', f'{int(v_media)} s'),
-                    ('Mias (propias)', v_propias),
-                    ('Descargas APK', v_descargas),
-                ]
-                cur.execute("SELECT created_at::date AS d, count(*) FROM visitas WHERE created_at > now() - interval '14 days' GROUP BY d ORDER BY d DESC LIMIT 14")
-                v_por_dia = [(r[0].strftime('%d/%m') if hasattr(r[0], 'strftime') else str(r[0])[:10], r[1]) for r in cur.fetchall()]
-                cur.execute("SELECT COALESCE(NULLIF(path,''),'/') AS p, count(*) c FROM visitas WHERE created_at > now() - interval '30 days' GROUP BY p ORDER BY c DESC LIMIT 12")
-                v_paths = cur.fetchall()
-                cur.execute("SELECT COALESCE(NULLIF(pais,''),'(sin pais)') AS p, count(*) c FROM visitas GROUP BY p ORDER BY c DESC LIMIT 8")
-                v_paises = cur.fetchall()
-                cur.execute("SELECT to_char(created_at,'DD/MM HH24:MI'), ip, path, COALESCE(pais,''), duracion_seg, left(COALESCE(referer,''), 40), left(COALESCE(user_agent,''), 45), es_propia FROM visitas ORDER BY id DESC LIMIT 40")
-                v_ultimas = cur.fetchall()
-                v_descargas_dia = _vis.descargas_por_dia(14)
-            finally:
-                c2.close()
-        except Exception as e:
-            v_tarjetas = [('Error', str(e)[:80])]
-
-        _v_mostrar = [r for r in v_ultimas if not (ocultar_yo and ((r[1] in ips_propias) or (len(r) > 8 and r[8])))] if ips_propias or True else v_ultimas
-        _toggle_url = _ADMIN_PANEL_PATH + '?tab=visitas' + ('' if ocultar_yo else '&ocultar=yo')
-        _toggle_txt = 'Mostrar todas' if ocultar_yo else 'Ocultar mis visitas'
-        cuerpo = (
-            f'<div class="tarjetas">{tarjetas_html(v_tarjetas)}</div>'
-            f'<p style="font-size:12px;margin:6px 0 14px;color:#666">IPs propias: {len(ips_propias)}  -  <a href="{_toggle_url}">{_toggle_txt}</a>  -  <a href="{_ADMIN_PANEL_PATH}?tab=visitas&marcar_ip=1">Marcar mi IP actual</a></p>'
-            f'<h2>Entradas por dia (ultimos 14)</h2>{barras(v_por_dia)}'
-            f'<h2>Descargas APK por dia (ultimos 14)</h2>{barras(v_descargas_dia)}'
-            f'<h2>Paginas mas vistas (30 dias)</h2>{barras(v_paths)}'
-            f'<h2>Paises</h2>{tabla(["Pais", "Entradas"], v_paises)}'
-            f'<h2>Ultimas entradas</h2>'
-            f'{tabla_visitas(["Fecha", "IP", "Ruta", "Pais", "Duracion", "Origen", "Navegador"], _v_mostrar, ips_propias)}'
-            )
-    else:
-        cuerpo = (
-            f'<div class="tarjetas">{tarjetas_html(tarjetas)}</div>'
-            f'<h2>Últimas cuentas</h2>{tabla(["ID", "Correo", "Creada"], ult_cuentas)}'
-            f'<h2>Mensajes recientes</h2>{tabla(["Fecha", "De", "Para", "Texto", "Leído"], ult_msgs)}'
-            f'<h2>Usuarios con más perfiles</h2>{tabla(["Correo", "Perfiles"], top_perfiles)}'
-            f'<h2>Reportes</h2>{tabla(["Fecha", "Reporta", "Reportado", "Motivo"], ult_rep)}'
-            f'<h2>Bloqueos</h2>{tabla(["Fecha", "Bloquea", "Bloqueado"], ult_bloq)}'
-        )
-
-    try:
-        clase_act = 'activo' if tab == 'actividad' else ''
-        clase_vis = 'activo' if tab == 'visitas' else ''
-
-        html = f"""<!doctype html><html lang="es"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<title>Alma · dashboard</title>
-<style>
-body{{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#f7f6fc;color:#1c1b2a}}
-header{{background:#6c4cf1;color:#fff;padding:16px 20px}}
-header h1{{margin:0;font-size:20px}} header p{{margin:4px 0 0;font-size:12px;opacity:.85}}
-main{{padding:20px;max-width:1200px;margin:0 auto}}
-h2{{font-size:15px;margin:28px 0 10px;color:#4a2fd6}}
-.tabs{{background:#fff;display:flex;gap:4px;padding:8px 20px;border-bottom:1px solid #e6e2f7}}
-.tabs a{{padding:8px 14px;border-radius:8px;text-decoration:none;color:#4a2fd6;font-size:13px}}
-.tabs a.activo{{background:#6c4cf1;color:#fff;font-weight:600}}
-.tarjetas{{display:flex;flex-wrap:wrap;gap:10px}}
-.tarjeta{{background:#fff;border-radius:10px;padding:12px 16px;min-width:120px;box-shadow:0 1px 3px rgba(0,0,0,.08)}}
-.tarjeta b{{display:block;font-size:24px;line-height:1.2}}
-.tarjeta span{{font-size:11px;color:#666}}
-table{{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden;
-box-shadow:0 1px 3px rgba(0,0,0,.08);font-size:12px}}
-th{{background:#eee9ff;text-align:left;padding:8px;font-weight:600}}
-td{{padding:7px 8px;border-top:1px solid #f0eefb;vertical-align:top;word-break:break-word}}
-tr.propia td{{background:#f3f0ff;color:#6b5a7e;font-style:italic}}
-.vacio{{color:#777;font-size:12px}}
-.barras{{background:#fff;border-radius:10px;padding:12px 16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}}
-.fila{{display:flex;align-items:center;gap:10px;margin:5px 0;font-size:12px}}
-.fila .etq{{width:120px;flex:0 0 120px;color:#444}}
-.fila .barra{{flex:1;background:#f0eefb;border-radius:6px;height:14px;overflow:hidden}}
-.fila .barra i{{display:block;height:100%;background:#6c4cf1;border-radius:6px}}
-.fila .val{{width:48px;text-align:right;font-weight:600;color:#4a2fd6}}
-</style>
-<header><h1>Alma · dashboard</h1><p>Datos en vivo de la base Neon · esta página no está enlazada en el sitio</p></header>
-<nav class="tabs">
-  <a class="{clase_act}" href="{_ADMIN_PANEL_PATH}?tab=actividad">Actividad</a>
-  <a class="{clase_vis}" href="{_ADMIN_PANEL_PATH}?tab=visitas">Visitas (Render)</a>
-</nav>
-<main>
-{cuerpo}
-</main></html>"""
-        return Response(html, mimetype='text/html',
-                        headers={'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store'})
-    except Exception as e:
-        return Response(f'<h1>Panel admin</h1><p>Error render: {esc(e)[:500]}</p>', mimetype='text/html',
-                        headers={'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store'})
-
+app.register_blueprint(_crear_panel_admin(
+    _ADMIN_PANEL_PATH,
+    ips_propias=_ips_propias,
+    marcar_ip=_marcar_ip,
+    buscar_init=lambda: _buscar_init(),
+))
 
 @app.route('/api/cuenta/estado')
 def api_cuenta_estado():
@@ -7190,6 +6943,7 @@ def api_cuenta_estado():
     ct = _cuenta_actual() if conf else None
     return jsonify({'configurado': conf, 'logueado': bool(ct),
                     'email': (ct or {}).get('email', ''),
+                    'csv_local': bool(conf and not _es_render() and _datos_csv_utilizables()),
                     'entorno': 'render' if _es_render() else 'local'})
 
 
@@ -7305,7 +7059,8 @@ def api_cuenta_mis():
     if not ct:
         return jsonify({'error': 'No logueado'}), 401
     try:
-        return jsonify({'email': ct['email'], 'perfiles': _auth.perfiles_de(ct['id']),
+        ligero = str(request.args.get('ligero') or '') in ('1', 'si', 'true')
+        return jsonify({'email': ct['email'], 'perfiles': _auth.perfiles_de(ct['id'], ligero=ligero),
                         'yo': _auth.get_yo(ct['id'])})
     except Exception as e:
         return jsonify({'error': str(e)[:300]}), 500
@@ -7576,30 +7331,38 @@ def _parse_csv_personas(texto):
     return out, None
 
 
-@app.route('/api/cuenta/importar', methods=['POST'])
-def api_cuenta_importar():
-    """Importa un CSV (formato datos.csv) a la cuenta. Acepta archivo o texto JSON."""
-    ct = _cuenta_actual()
-    if not ct:
-        return jsonify({'error': 'No logueado'}), 401
-    texto = ''
+def _firma_persona(dj):
+    """Índice de una persona: sus 26 puertas (13 inconscientes + 13 conscientes)."""
     try:
-        if 'archivo' in request.files:
-            texto = request.files['archivo'].read().decode('utf-8', 'replace')
-        else:
-            data = request.get_json(force=True, silent=True) or {}
-            texto = data.get('csv') or ''
-    except Exception as e:
-        return jsonify({'error': f'No se pudo leer el archivo: {e}'}), 400
+        dj = dj or {}
+        con = sorted(int(x) for x in (dj.get('conscientes') or []) if str(x).strip() != '')
+        inc = sorted(int(x) for x in (dj.get('inconscientes') or []) if str(x).strip() != '')
+    except Exception:
+        return None
+    if not con and not inc:
+        return None
+    return (tuple(inc), tuple(con))
+
+
+def _importar_csv_en_cuenta(ct, texto):
+    """Importa texto CSV (formato datos.csv) a la cuenta, emparejando por las 26
+    puertas y no por el nombre. Nunca borra: agrega, actualiza y avisa conflictos.
+    Devuelve (diccionario de respuesta, estado HTTP)."""
     personas, err = _parse_csv_personas(texto)
     if err:
-        return jsonify({'error': err}), 400
+        return {'error': err}, 400
     if not personas:
-        return jsonify({'error': 'No se encontraron personas en el CSV'}), 400
+        return {'error': 'No se encontraron personas en el CSV'}, 400
     _perfiles = _auth.perfiles_de(ct['id']) or []
     existentes = {str(p.get('nombre') or '').strip().lower() for p in _perfiles}
     previos = {str(p.get('nombre') or '').strip().lower(): p for p in _perfiles}
-    creadas, actualizadas, errores = [], [], []
+    por_firma = {}
+    for p in _perfiles:
+        f = _firma_persona(_dj(p))
+        if f:
+            por_firma.setdefault(f, p)
+    creadas, actualizadas, errores, conflictos = [], [], [], []
+    a_subir = []
     for nombre, d in personas.items():
         previo = previos.get(nombre.lower())
         payload = {'nombre': nombre,
@@ -7629,15 +7392,93 @@ def api_cuenta_importar():
                                          (d['conscientes_lineas'] or [None])[0],
                                          (d['inconscientes_lineas'] or [None])[0]),
                                      'test': {}}}
+        firma = _firma_persona(perfil.get('datos_json'))
+        otro = por_firma.get(firma) if firma else None
+        if otro and str(otro.get('nombre') or '').strip().lower() != nombre.lower():
+            conflictos.append({'csv': nombre, 'nube': str(otro.get('nombre') or ''),
+                               'fecha': d['fecha'], 'hora': d['hora'], 'lugar': d['lugar']})
+            continue
+        a_subir.append((nombre, perfil))
+    if a_subir:
         try:
-            _auth.subir_perfil(ct['id'], perfil)
-            (actualizadas if nombre.lower() in existentes else creadas).append(nombre)
-            existentes.add(nombre.lower())
+            _auth.subir_perfiles(ct['id'], [p for _, p in a_subir])
+            for nombre, _ in a_subir:
+                (actualizadas if nombre.lower() in existentes else creadas).append(nombre)
+                existentes.add(nombre.lower())
         except Exception as e2:
-            errores.append({'nombre': nombre, 'error': str(e2)[:150]})
+            errores.extend({'nombre': n, 'error': str(e2)[:150]} for n, _ in a_subir)
     g.perfiles_cuenta = None
-    return jsonify({'ok': True, 'creadas': creadas, 'actualizadas': actualizadas,
-                    'errores': errores, 'total': len(personas)})
+    return {'ok': True, 'creadas': creadas, 'actualizadas': actualizadas,
+            'errores': errores, 'conflictos': conflictos, 'total': len(personas)}, 200
+
+
+@app.route('/api/cuenta/importar', methods=['POST'])
+def api_cuenta_importar():
+    """Importa un CSV (formato datos.csv) a la cuenta. Acepta archivo o texto JSON."""
+    ct = _cuenta_actual()
+    if not ct:
+        return jsonify({'error': 'No logueado'}), 401
+    try:
+        if 'archivo' in request.files:
+            texto = request.files['archivo'].read().decode('utf-8', 'replace')
+        else:
+            data = request.get_json(force=True, silent=True) or {}
+            texto = data.get('csv') or ''
+    except Exception as e:
+        return jsonify({'error': f'No se pudo leer el archivo: {e}'}), 400
+    datos, cod = _importar_csv_en_cuenta(ct, texto)
+    return jsonify(datos), cod
+
+
+@app.route('/api/cuenta/importar_local', methods=['POST'])
+def api_cuenta_importar_local():
+    """Sube el datos.csv de esta carpeta a la cuenta. Solo suma y actualiza: no borra.
+    Con {"ver": true} informa qué haría sin escribir nada."""
+    ct = _cuenta_actual()
+    if not ct:
+        return jsonify({'error': 'No logueado'}), 401
+    if _es_render():
+        return jsonify({'error': 'En Render no hay datos.csv: usá el archivo'}), 400
+    if not _datos_csv_utilizables():
+        return jsonify({'error': 'No encontré datos.csv con contenido en esta carpeta'}), 404
+    try:
+        texto = CSV_PATH.read_text(encoding='utf-8-sig', errors='replace')
+    except Exception as e:
+        return jsonify({'error': f'No se pudo leer datos.csv: {e}'}), 400
+    data = request.get_json(force=True, silent=True) or {}
+    personas, err = _parse_csv_personas(texto)
+    if err:
+        return jsonify({'error': err}), 400
+    if not personas:
+        return jsonify({'error': 'No se encontraron personas en el CSV'}), 400
+    nube = _auth.perfiles_de(ct['id'], ligero=True) or []
+    claves_nube = {str(p.get('nombre') or '').strip().lower() for p in nube}
+    if data.get('ver'):
+        return jsonify({'ok': True, 'personas': len(personas), 'en_nube': len(nube),
+                        'nuevas': sorted(str(n) for n in personas
+                                         if str(n).strip().lower() not in claves_nube)})
+    datos, cod = _importar_csv_en_cuenta(ct, texto)
+    g.perfiles_cuenta = None
+    return jsonify(datos), cod
+
+
+@app.route('/api/cuenta/renombrar', methods=['POST'])
+def api_cuenta_renombrar():
+    """Deja en la nube el nombre elegido cuando dos personas tienen las mismas 26 puertas."""
+    ct = _cuenta_actual()
+    if not ct:
+        return jsonify({'error': 'No logueado'}), 401
+    data = request.get_json(force=True, silent=True) or {}
+    de = str(data.get('de') or '').strip()
+    a = str(data.get('a') or '').strip()
+    if not de or not a:
+        return jsonify({'error': 'Faltan los dos nombres'}), 400
+    try:
+        n = _auth.renombrar_perfil(ct['id'], de, a)
+        g.perfiles_cuenta = None
+        return jsonify({'ok': True, 'renombrados': n})
+    except Exception as e:
+        return jsonify({'error': str(e)[:200]}), 500
 
 
 # ---------- Fase 4: Buscar personas (= / X, match, chat, bloqueo, reporte) ----------

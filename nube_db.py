@@ -7,20 +7,40 @@ def _dsn():
 def disponible():
     return bool(_dsn())
 
-def _conn():
+_RAPIDO = {}
+
+def _dsn_rapido():
+    """DSN con IPv4 fijo y límite de espera, resuelto una sola vez por proceso.
+    En Windows la resolución IPv6 de Neon tarda decenas de segundos por conexión."""
     dsn = _dsn()
     if not dsn:
         raise RuntimeError("Falta DATABASE_URL")
+    if dsn in _RAPIDO:
+        return _RAPIDO[dsn]
+    listo = dsn
+    try:
+        from cuentas_neon import conectar_rapido
+        listo = conectar_rapido(dsn)
+    except Exception:
+        pass
+    if "connect_timeout=" not in listo:
+        listo += ("&" if "?" in listo else "?") + "connect_timeout=10"
+    _RAPIDO[dsn] = listo
+    return listo
+
+def _conn():
+    dsn = _dsn_rapido()
     try:
         import psycopg2
-        return psycopg2.connect(dsn)
     except ImportError:
-        pass
+        psycopg2 = None
+    if psycopg2 is not None:
+        return psycopg2.connect(dsn)
     try:
         import psycopg
-        return psycopg.connect(dsn)
     except ImportError:
         raise RuntimeError("Falta driver: pip install psycopg2-binary")
+    return psycopg.connect(dsn)
 
 def init_db():
     from pathlib import Path

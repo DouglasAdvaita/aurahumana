@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "1.9.5",
+  "versionCode": 16,
+  "versionName": "1.9.6",
   "apk": "/static/alma/Alma.apk",
-  "notas": "Cuenta: Respaldar en la nube y Descargar de la nube; ya no se descarga solo al entrar; se conserva el lugar de nacimiento al respaldar."
+  "notas": "Cuenta: Descargar de la nube empareja por las 26 puertas, no por nombre; no duplica y no borra. Sesión de 180 días que se renueva al usarla."
 }
