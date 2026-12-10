@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "1.9.7",
-  "apk": "/descargar-alma?tipo=actualizacion",
-  "notas": "Datos: el bloque Canales muestra el nombre de la persona que estás viendo y, con una sola persona, ya no repite el nombre."
+    "versionCode":  18,
+    "versionName":  "1.9.7",
+    "apk":  "/descargar-alma?tipo=actualizacion",
+    "notas":  "Actualizacion de Alma"
 }
