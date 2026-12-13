@@ -428,68 +428,68 @@ viewBox="78 -102 380 774">
   <g id="Capa_panel_planetas" font-family="Arial, sans-serif">
     <rect id="panel_fondo" x="352" y="-81" width="106" height="277" rx="8" fill="#FFFFFF" fill-opacity="0.95" stroke="#2B2828" stroke-width="1"><title>Panel planetas: diseño | planeta | personalidad | tránsito</title></rect>
     <text id="panel-d-0" x="378" y="-70.35" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Sol diseño 40.1</title></text>
-    <rect id="panel-caja-0" x="382" y="-79.35" width="18" height="18" fill="#FF7F00" stroke="#2B2828" stroke-width="0.4"><title>Sol</title></rect>
-    <text id="panel-s-0" x="391" y="-70.35" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">☉<title>Sol</title></text>
+    <rect id="panel-caja-0" x="382" y="-79.35" width="18" height="18" fill="#FF7F00" stroke="#2B2828" stroke-width="0.4"><title>Sol, marca tu identidad y tu propósito</title></rect>
+    <text id="panel-s-0" x="391" y="-70.35" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">☉<title>Sol, marca tu identidad y tu propósito</title></text>
     <text id="panel-c-0" x="424" y="-70.35" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Sol personalidad 4.6</title></text>
     <text id="panel-t-0" class="panel-transito" data-planeta="Sol" x="454" y="-70.35" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Sol tránsito 12.3</title></text>
     <text id="panel-d-1" x="378" y="-49.04" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Tierra diseño 40.1</title></text>
-    <rect id="panel-caja-1" x="382" y="-58.04" width="18" height="18" fill="#006400" stroke="#2B2828" stroke-width="0.4"><title>Tierra</title></rect>
-    <text id="panel-s-1" x="391" y="-49.04" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">⊕<title>Tierra</title></text>
+    <rect id="panel-caja-1" x="382" y="-58.04" width="18" height="18" fill="#006400" stroke="#2B2828" stroke-width="0.4"><title>Tierra, ancla tu forma de estar en el mundo</title></rect>
+    <text id="panel-s-1" x="391" y="-49.04" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">⊕<title>Tierra, ancla tu forma de estar en el mundo</title></text>
     <text id="panel-c-1" x="424" y="-49.04" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Tierra personalidad 4.6</title></text>
     <text id="panel-t-1" class="panel-transito" data-planeta="Tierra" x="454" y="-49.04" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Tierra tránsito 12.3</title></text>
     <text id="panel-d-2" x="378" y="-27.73" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Luna diseño 40.1</title></text>
-    <rect id="panel-caja-2" x="382" y="-36.73" width="18" height="18" fill="#87CEEB" stroke="#2B2828" stroke-width="0.4"><title>Luna</title></rect>
-    <text id="panel-s-2" x="391" y="-27.73" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">☽<title>Luna</title></text>
+    <rect id="panel-caja-2" x="382" y="-36.73" width="18" height="18" fill="#87CEEB" stroke="#2B2828" stroke-width="0.4"><title>Luna, guarda tus necesidades emocionales más íntimas</title></rect>
+    <text id="panel-s-2" x="391" y="-27.73" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">☽<title>Luna, guarda tus necesidades emocionales más íntimas</title></text>
     <text id="panel-c-2" x="424" y="-27.73" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Luna personalidad 4.6</title></text>
     <text id="panel-t-2" class="panel-transito" data-planeta="Luna" x="454" y="-27.73" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Luna tránsito 12.3</title></text>
     <text id="panel-d-3" x="378" y="-6.42" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>NodoN diseño 40.1</title></text>
-    <rect id="panel-caja-3" x="382" y="-15.42" width="18" height="18" fill="#CC7722" stroke="#2B2828" stroke-width="0.4"><title>NodoN</title></rect>
-    <text id="panel-s-3" x="391" y="-6.42" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">☊<title>NodoN</title></text>
+    <rect id="panel-caja-3" x="382" y="-15.42" width="18" height="18" fill="#CC7722" stroke="#2B2828" stroke-width="0.4"><title>NodoN, señala hacia dónde crece tu alma</title></rect>
+    <text id="panel-s-3" x="391" y="-6.42" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">☊<title>NodoN, señala hacia dónde crece tu alma</title></text>
     <text id="panel-c-3" x="424" y="-6.42" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>NodoN personalidad 4.6</title></text>
     <text id="panel-t-3" class="panel-transito" data-planeta="NodoN" x="454" y="-6.42" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>NodoN tránsito 12.3</title></text>
     <text id="panel-d-4" x="378" y="14.88" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>NodoS diseño 40.1</title></text>
-    <rect id="panel-caja-4" x="382" y="5.88" width="18" height="18" fill="#795548" stroke="#2B2828" stroke-width="0.4"><title>NodoS</title></rect>
-    <text id="panel-s-4" x="391" y="14.88" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">☋<title>NodoS</title></text>
+    <rect id="panel-caja-4" x="382" y="5.88" width="18" height="18" fill="#795548" stroke="#2B2828" stroke-width="0.4"><title>NodoS, guarda tus talentos heredados y lo que conviene soltar</title></rect>
+    <text id="panel-s-4" x="391" y="14.88" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">☋<title>NodoS, guarda tus talentos heredados y lo que conviene soltar</title></text>
     <text id="panel-c-4" x="424" y="14.88" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>NodoS personalidad 4.6</title></text>
     <text id="panel-t-4" class="panel-transito" data-planeta="NodoS" x="454" y="14.88" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>NodoS tránsito 12.3</title></text>
     <text id="panel-d-5" x="378" y="36.19" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Mercurio diseño 40.1</title></text>
-    <rect id="panel-caja-5" x="382" y="27.19" width="18" height="18" fill="#FFEB00" stroke="#2B2828" stroke-width="0.4"><title>Mercurio</title></rect>
-    <text id="panel-s-5" x="391" y="36.19" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">☿<title>Mercurio</title></text>
+    <rect id="panel-caja-5" x="382" y="27.19" width="18" height="18" fill="#FFEB00" stroke="#2B2828" stroke-width="0.4"><title>Mercurio, dibuja cómo piensas y cómo te expresas</title></rect>
+    <text id="panel-s-5" x="391" y="36.19" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">☿<title>Mercurio, dibuja cómo piensas y cómo te expresas</title></text>
     <text id="panel-c-5" x="424" y="36.19" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Mercurio personalidad 4.6</title></text>
     <text id="panel-t-5" class="panel-transito" data-planeta="Mercurio" x="454" y="36.19" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Mercurio tránsito 12.3</title></text>
     <text id="panel-d-6" x="378" y="57.5" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Venus diseño 40.1</title></text>
-    <rect id="panel-caja-6" x="382" y="48.5" width="18" height="18" fill="#F8BBD0" stroke="#2B2828" stroke-width="0.4"><title>Venus</title></rect>
-    <text id="panel-s-6" x="391" y="57.5" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">♀<title>Venus</title></text>
+    <rect id="panel-caja-6" x="382" y="48.5" width="18" height="18" fill="#F8BBD0" stroke="#2B2828" stroke-width="0.4"><title>Venus, revela lo que valoras y lo que te atrae</title></rect>
+    <text id="panel-s-6" x="391" y="57.5" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">♀<title>Venus, revela lo que valoras y lo que te atrae</title></text>
     <text id="panel-c-6" x="424" y="57.5" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Venus personalidad 4.6</title></text>
     <text id="panel-t-6" class="panel-transito" data-planeta="Venus" x="454" y="57.5" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Venus tránsito 12.3</title></text>
     <text id="panel-d-7" x="378" y="78.81" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Marte diseño 40.1</title></text>
-    <rect id="panel-caja-7" x="382" y="69.81" width="18" height="18" fill="#FF0000" stroke="#2B2828" stroke-width="0.4"><title>Marte</title></rect>
-    <text id="panel-s-7" x="391" y="78.81" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♂<title>Marte</title></text>
+    <rect id="panel-caja-7" x="382" y="69.81" width="18" height="18" fill="#FF0000" stroke="#2B2828" stroke-width="0.4"><title>Marte, despierta tu impulso, tu deseo y tu acción</title></rect>
+    <text id="panel-s-7" x="391" y="78.81" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♂<title>Marte, despierta tu impulso, tu deseo y tu acción</title></text>
     <text id="panel-c-7" x="424" y="78.81" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Marte personalidad 4.6</title></text>
     <text id="panel-t-7" class="panel-transito" data-planeta="Marte" x="454" y="78.81" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Marte tránsito 12.3</title></text>
     <text id="panel-d-8" x="378" y="100.12" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Jupiter diseño 40.1</title></text>
-    <rect id="panel-caja-8" x="382" y="91.12" width="18" height="18" fill="#0033FF" stroke="#2B2828" stroke-width="0.4"><title>Jupiter</title></rect>
-    <text id="panel-s-8" x="391" y="100.12" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♃<title>Jupiter</title></text>
+    <rect id="panel-caja-8" x="382" y="91.12" width="18" height="18" fill="#0033FF" stroke="#2B2828" stroke-width="0.4"><title>Jupiter, abre el camino de tu expansión y tu suerte</title></rect>
+    <text id="panel-s-8" x="391" y="100.12" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♃<title>Jupiter, abre el camino de tu expansión y tu suerte</title></text>
     <text id="panel-c-8" x="424" y="100.12" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Jupiter personalidad 4.6</title></text>
     <text id="panel-t-8" class="panel-transito" data-planeta="Jupiter" x="454" y="100.12" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Jupiter tránsito 12.3</title></text>
     <text id="panel-d-9" x="378" y="121.42" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Saturno diseño 40.1</title></text>
-    <rect id="panel-caja-9" x="382" y="112.42" width="18" height="18" fill="#808080" stroke="#2B2828" stroke-width="0.4"><title>Saturno</title></rect>
-    <text id="panel-s-9" x="391" y="121.42" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♄<title>Saturno</title></text>
+    <rect id="panel-caja-9" x="382" y="112.42" width="18" height="18" fill="#808080" stroke="#2B2828" stroke-width="0.4"><title>Saturno, enseña a través de tus límites y tu disciplina</title></rect>
+    <text id="panel-s-9" x="391" y="121.42" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♄<title>Saturno, enseña a través de tus límites y tu disciplina</title></text>
     <text id="panel-c-9" x="424" y="121.42" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Saturno personalidad 4.6</title></text>
     <text id="panel-t-9" class="panel-transito" data-planeta="Saturno" x="454" y="121.42" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Saturno tránsito 12.3</title></text>
     <text id="panel-d-10" x="378" y="142.73" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Urano diseño 40.1</title></text>
-    <rect id="panel-caja-10" x="382" y="133.73" width="18" height="18" fill="#BFFF00" stroke="#2B2828" stroke-width="0.4"><title>Urano</title></rect>
-    <text id="panel-s-10" x="391" y="142.73" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">♅<title>Urano</title></text>
+    <rect id="panel-caja-10" x="382" y="133.73" width="18" height="18" fill="#BFFF00" stroke="#2B2828" stroke-width="0.4"><title>Urano, impulsa tu originalidad y tu sed de libertad</title></rect>
+    <text id="panel-s-10" x="391" y="142.73" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">♅<title>Urano, impulsa tu originalidad y tu sed de libertad</title></text>
     <text id="panel-c-10" x="424" y="142.73" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Urano personalidad 4.6</title></text>
     <text id="panel-t-10" class="panel-transito" data-planeta="Urano" x="454" y="142.73" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Urano tránsito 12.3</title></text>
     <text id="panel-d-11" x="378" y="164.04" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Neptuno diseño 40.1</title></text>
-    <rect id="panel-caja-11" x="382" y="155.04" width="18" height="18" fill="#CE93D8" stroke="#2B2828" stroke-width="0.4"><title>Neptuno</title></rect>
-    <text id="panel-s-11" x="391" y="164.04" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">♆<title>Neptuno</title></text>
+    <rect id="panel-caja-11" x="382" y="155.04" width="18" height="18" fill="#CE93D8" stroke="#2B2828" stroke-width="0.4"><title>Neptuno, afina tu intuición y tu sensibilidad</title></rect>
+    <text id="panel-s-11" x="391" y="164.04" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#000">♆<title>Neptuno, afina tu intuición y tu sensibilidad</title></text>
     <text id="panel-c-11" x="424" y="164.04" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Neptuno personalidad 4.6</title></text>
     <text id="panel-t-11" class="panel-transito" data-planeta="Neptuno" x="454" y="164.04" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Neptuno tránsito 12.3</title></text>
     <text id="panel-d-12" x="378" y="185.35" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#D32F2F">40.1<title>Pluton diseño 40.1</title></text>
-    <rect id="panel-caja-12" x="382" y="176.35" width="18" height="18" fill="#000000" stroke="#2B2828" stroke-width="0.4"><title>Pluton</title></rect>
-    <text id="panel-s-12" x="391" y="185.35" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♇<title>Pluton</title></text>
+    <rect id="panel-caja-12" x="382" y="176.35" width="18" height="18" fill="#000000" stroke="#2B2828" stroke-width="0.4"><title>Pluton, transforma tu poder personal desde lo profundo</title></rect>
+    <text id="panel-s-12" x="391" y="185.35" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFF">♇<title>Pluton, transforma tu poder personal desde lo profundo</title></text>
     <text id="panel-c-12" x="424" y="185.35" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#000">4.6<title>Pluton personalidad 4.6</title></text>
     <text id="panel-t-12" class="panel-transito" data-planeta="Pluton" x="454" y="185.35" text-anchor="end" dominant-baseline="central" font-size="9.5" fill="#607D8B">12.3<title>Pluton tránsito 12.3</title></text>
   </g>

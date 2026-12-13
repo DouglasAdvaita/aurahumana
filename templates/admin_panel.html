@@ -49,6 +49,133 @@
 </div>
 {% endmacro %}
 
+{% macro linea_usuarios(linea) %}
+{% if linea and linea.usuarios %}
+<section class="linea-bloque">
+  <div class="linea-controles">
+    <span>⟷ Zoom horizontal</span>
+    <button type="button" data-lzoom="out" title="Alejar: se ven más días">−</button>
+    <input type="range" id="lineaZoom" min="3" max="90" step="1" value="12" aria-label="Acercar o alejar la línea de tiempo">
+    <button type="button" data-lzoom="in" title="Acercar: se ven menos días con más detalle">+</button>
+    <button type="button" data-lzoom="reset" title="Vuelve a mostrar los 90 días en pantalla">Ver 90 días</button>
+    <span id="lineaEscala" class="linea-escala"></span>
+    <span class="linea-ayuda">Deslizá abajo para moverte en el tiempo · pasá el mouse por un emoji para ver qué hizo y a qué hora</span>
+  </div>
+  <div class="linea-flex">
+    <div class="linea-viewport" id="lineaViewport" title="Línea de tiempo por persona">
+      <svg id="lineaSvg" class="linea-svg" role="img" aria-label="Actividad de cada persona en los últimos 90 días" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+    {% if linea.hay_chat %}
+    <div class="linea-chatcol" aria-label="Chat de cada persona">
+      <div class="chat-titulo" style="height:{{ linea.top_h }}px">💬 Chat por persona</div>
+      {% for u in linea.usuarios %}
+      <div class="chat-caja" style="height:{{ linea.row_h }}px" title="{{ u.email }}">
+        {% for m in u.chat %}
+        <p class="chat-msg {{ 'yo' if m.yo }}">
+          <small>{{ m.fecha_txt }} · {{ 'a ' if m.yo else 'de ' }}{{ m.contraparte }}</small><br>{{ m.texto }}
+        </p>
+        {% else %}
+        <p class="chat-vacio">sin chat</p>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  <script type="application/json" id="lineaDatos">{{ linea | tojson }}</script>
+  <script>
+  (function () {
+    var datos = JSON.parse(document.getElementById('lineaDatos').textContent);
+    var svg = document.getElementById('lineaSvg');
+    var vista = document.getElementById('lineaViewport');
+    var slider = document.getElementById('lineaZoom');
+    var escala = document.getElementById('lineaEscala');
+    var GUT = 172, TOP = datos.top_h || 34, ROWH = datos.row_h || 92, DIAS = datos.dias;
+    var partes = datos.inicio.split('-').map(Number);
+    function esc(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                     .replace(/"/g, '&quot;');
+    }
+    function fechaDe(offset) {
+      var d = new Date(partes[0], partes[1] - 1, partes[2]);
+      d.setDate(d.getDate() + Math.floor(offset));
+      return d;
+    }
+    function fechaEn(offset) {
+      var d = fechaDe(offset);
+      return d.getDate() + '/' + (d.getMonth() + 1);
+    }
+    function ajuste() {
+      var ancho = (vista.clientWidth || 900) - GUT;
+      return Math.min(90, Math.max(3, ancho / DIAS));
+    }
+    var px = ajuste();
+    function dibujar() {
+      var ancho = Math.round(GUT + DIAS * px);
+      var alto = TOP + datos.usuarios.length * ROWH + 8;
+      var s = '';
+      var xHoy = GUT + datos.hoy_offset * px;
+      for (var off = 0; off <= DIAS; off++) {
+        if ([1, 6, 11, 16, 21, 26].indexOf(fechaDe(off).getDate()) < 0) continue;
+        var x = Math.round(GUT + off * px);
+        s += '<line class="tick" x1="' + x + '" y1="' + TOP + '" x2="' + x + '" y2="' + alto + '"/>';
+        s += '<text class="fecha-eje" x="' + x + '" y="15" text-anchor="middle">' + fechaEn(off) + '</text>';
+      }
+      s += '<line class="hoy-linea" x1="' + Math.round(xHoy) + '" y1="' + TOP + '" x2="' + Math.round(xHoy) + '" y2="' + alto + '"/>';
+      s += '<text class="hoy-txt" x="' + Math.round(xHoy) + '" y="27" text-anchor="middle">hoy</text>';
+      datos.usuarios.forEach(function (u, i) {
+        var y0 = TOP + i * ROWH, yc = y0 + ROWH / 2;
+        s += '<rect class="banda ' + (i % 2 ? 'alt' : '') + '" x="0" y="' + y0 + '" width="' + ancho + '" height="' + ROWH + '"/>';
+        s += '<line class="fila-linea" x1="0" y1="' + y0 + '" x2="' + ancho + '" y2="' + y0 + '"/>';
+        s += '<text class="quien" x="10" y="' + (y0 + 26) + '">' + esc(u.email.length > 24 ? u.email.slice(0, 23) + '…' : u.email) + '</text>';
+        s += '<text class="presencia p-' + u.estado + '" x="10" y="' + (y0 + 45) + '">' + esc(u.presencia) + '</text>';
+        s += '<text class="presencia-sub" x="10" y="' + (y0 + 62) + '">' + u.n_eventos + ' eventos</text>';
+        s += '<line class="eje-fila" x1="' + GUT + '" y1="' + yc + '" x2="' + ancho + '" y2="' + yc + '"/>';
+        if (!u.eventos.length) {
+          s += '<text class="sin-eventos" x="' + (GUT + 8) + '" y="' + yc + '">sin eventos en los 90 días</text>';
+        }
+        u.eventos.forEach(function (ev, j) {
+          var x = Math.round(GUT + ev.offset * px), arriba = j % 2 === 0;
+          var yEmoji = arriba ? yc - 16 : yc + 30, yPalo = arriba ? yc - 20 : yc + 18;
+          s += '<g class="marca" tabindex="0"><title>' + esc(ev.tooltip) + '</title>';
+          s += '<line class="palo" x1="' + x + '" y1="' + yc + '" x2="' + x + '" y2="' + yPalo + '"/>';
+          s += '<circle class="punto p-' + ev.tipo + '" cx="' + x + '" cy="' + yc + '" r="3.5"/>';
+          s += '<text class="emoji" x="' + x + '" y="' + yEmoji + '" text-anchor="middle">' + esc(ev.emoji) + '</text></g>';
+        });
+      });
+      svg.setAttribute('width', ancho);
+      svg.setAttribute('height', alto);
+      svg.setAttribute('viewBox', '0 0 ' + ancho + ' ' + alto);
+      svg.innerHTML = s;
+      slider.value = Math.round(px);
+      escala.textContent = Math.round(px * 10) / 10 + ' px/día · eje cada 5 días';
+    }
+    function aplicar(nuevo, centro) {
+      var centroDia = centro ? (vista.scrollLeft + vista.clientWidth / 2 - GUT) / px : null;
+      px = Math.min(90, Math.max(3, nuevo));
+      dibujar();
+      if (centroDia !== null) {
+        vista.scrollLeft = Math.max(0, centroDia * px + GUT - vista.clientWidth / 2);
+      }
+    }
+    slider.addEventListener('input', function () { aplicar(parseFloat(slider.value), true); });
+    document.querySelectorAll('[data-lzoom]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.lzoom === 'in') aplicar(px * 1.5, true);
+        else if (b.dataset.lzoom === 'out') aplicar(px / 1.5, true);
+        else { px = ajuste(); dibujar(); vista.scrollLeft = 0; }
+      });
+    });
+    vista.addEventListener('wheel', function (e) {
+      if (e.ctrlKey) { e.preventDefault(); aplicar(px * Math.exp(-e.deltaY * 0.0012), true); }
+    }, { passive: false });
+    dibujar();
+  })();
+  </script>
+</section>
+{% endif %}
+{% endmacro %}
+
 {% if error %}<p class="aviso">No se pudo leer la base: {{ error }}</p>{% endif %}
 
 {% if tab == 'actividad' %}
@@ -80,12 +207,27 @@
 
   <p class="nota">Pasá el mouse por una etiqueta o por una tarjeta para leer qué significa cada dato.</p>
 
-  <h2>Ahora</h2>
+  <h2>Ahora, persona por persona <small>últimos 90 días · una fila por cuenta</small></h2>
+  {{ linea_usuarios(linea) }}
+  <p class="nota">«Activo ahora» significa que su último evento fue en los últimos 15 minutos; la cookie de sesión dura 180 días y no sirve para esto. Si nadie chateó en el periodo, la línea de tiempo usa el 100% del ancho; si hay chat, el sexto derecho es el chat de cada fila.</p>
+
+  {% if resumen %}
+  <h2>Qué está pasando <small>últimos {{ resumen.dias }} días · comparados con los {{ resumen.dias }} previos</small></h2>
+  <p class="resumen-frase">{{ resumen.frase }}
+    <a href="{{ url_for('admin.panel', tab='sesiones', rango=filtros.rango) }}">Ver el recorrido persona por persona →</a>
+  </p>
   <div class="tarjetas">
-    {% for t in totales %}
-    <div class="tarjeta" title="{{ t.ayuda }}"><b>{{ t.valor }}</b><span>{{ t.etiqueta }}</span></div>
+    {% for t in resumen.tarjetas %}
+    <div class="tarjeta" title="{{ t.ayuda }}">
+      <span class="t-emoji" aria-hidden="true">{{ t.emoji }}</span>
+      <b>{{ t.valor }}</b>
+      <span>{{ t.etiqueta }}</span>
+      <small class="subdato">{{ t.detalle }}</small>
+      <em class="delta {{ t.delta_cls }}">{{ t.delta_txt }}</em>
+    </div>
     {% endfor %}
   </div>
+  {% endif %}
 
   <h2>Proyección de uso de Render y Neon</h2>
   {% if indices %}
@@ -101,27 +243,6 @@
   </div>
   <p class="nota">100 % es llegar justo al fin del ciclo y más de 100 % es quedarse corto antes; verde menor que 80, amarillo de 80 a 100 y rojo desde 100. {% if indices[0].provisional %}Durante los primeros 7 días del ciclo la proyección es provisional.{% endif %} Se recalcula como máximo cada una hora.</p>
   {% endif %}
-
-  <h2>Ritmo de los últimos 7 días</h2>
-  <div class="tarjetas">
-    {% for clave, etiqueta, ayuda in [
-        ('cuentas', 'Cuentas', 'Cuentas creadas en los últimos 7 días, comparadas con los 7 anteriores.'),
-        ('perfiles', 'Perfiles', 'Perfiles creados en los últimos 7 días, comparados con los 7 anteriores.'),
-        ('mensajes', 'Mensajes', 'Mensajes enviados en los últimos 7 días, comparados con los 7 anteriores.'),
-        ('votos', 'Votos', 'Votos emitidos en los últimos 7 días, comparados con los 7 anteriores.'),
-        ('visitas', 'Visitas', 'Entradas a la web en los últimos 7 días, sin contar las tuyas.')] %}
-    {% set valor = ritmo.actual[clave] if ritmo else 0 %}
-    {% set cambio = ritmo[clave] if ritmo else none %}
-    <div class="tarjeta" title="{{ ayuda }}">
-      <b>{{ valor }}</b>
-      <span>{{ etiqueta }}</span>
-      {% if cambio is none %}<em class="delta neutro">sin datos previos</em>
-      {% elif cambio > 0 %}<em class="delta sube">+{{ cambio }}% vs los 7 días previos</em>
-      {% elif cambio < 0 %}<em class="delta baja">{{ cambio }}% vs los 7 días previos</em>
-      {% else %}<em class="delta neutro">igual que los 7 previos</em>{% endif %}
-    </div>
-    {% endfor %}
-  </div>
 
   <h2>Lo que pasó, con nombre y apellido</h2>
   <div class="listas">
@@ -495,59 +616,11 @@
   {% else %}<p class="vacio">Sin entradas registradas.</p>{% endif %}
 
 {% elif tab == 'sesiones' %}
-  <form class="filtros" method="get" action="{{ url_for('admin.panel') }}">
-    <input type="hidden" name="tab" value="sesiones">
-    <label>Rango
-      <select name="rango">
-        {% for clave, texto in rangos.items() %}
-        <option value="{{ clave }}" {{ 'selected' if filtros.rango == clave }}>{{ texto }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label class="crece">Buscar persona
-      <input type="search" name="q" value="{{ filtros.q }}" placeholder="correo o IP">
-    </label>
-    <button type="submit">Aplicar</button>
-  </form>
-
-  <p class="nota">Cada tarjeta junta todo lo que hizo una misma persona desde que entró hasta que paró más de 30 minutos: ingreso, páginas, búsquedas, votos, importaciones y demás. Deslizá la tira de lado a lado y pasá el mouse (o enfocá con Tab) por cada emoji para leer qué fue y a qué hora.</p>
-
-  {% if sesiones %}
-    {% for s in sesiones %}
-    <article class="sesion" aria-label="{{ s.aria }}">
-      <div class="sesion-cabecera">
-        <span class="sesion-quien" title="{{ s.quien }}">👤 {{ s.quien }}</span>
-        <span class="sesion-datos" title="Desde el primer evento hasta el último, cuánto duró y cuántos eventos hubo.">{{ s.inicio_txt }} → {{ s.fin_txt }} · {{ s.duracion_txt }} · {{ s.n_eventos }} eventos</span>
-        <span class="sesion-resumen">
-          {% for r in s.resumen %}<span title="{{ r.ayuda }}">{{ r.emoji }} {{ r.n }}</span>{% endfor %}
-        </span>
-      </div>
-      <div class="sesion-lienzo" title="Desplazá horizontalmente para recorrer la sesión completa.">
-        <svg class="sesion-svg" width="{{ s.ancho }}" height="{{ s.alto }}" viewBox="0 0 {{ s.ancho }} {{ s.alto }}" role="img" aria-label="{{ s.aria }}" xmlns="http://www.w3.org/2000/svg">
-          <line class="eje" x1="14" y1="{{ s.eje_y }}" x2="{{ s.ancho - 14 }}" y2="{{ s.eje_y }}"></line>
-          {% for m in s.marcas %}
-          {% if m.pausa %}
-          <g class="pausa-marca">
-            <title>{{ m.min }} minutos sin actividad</title>
-            <line class="pausa-linea" x1="{{ m.x - 22 }}" y1="{{ s.eje_y }}" x2="{{ m.x + 22 }}" y2="{{ s.eje_y }}"></line>
-            <text class="pausa" x="{{ m.x }}" y="{{ s.eje_y + 4 }}" text-anchor="middle">⏳ {{ m.min }} min</text>
-          </g>
-          {% else %}
-          <g class="marca" tabindex="0">
-            <title>{{ m.tooltip }}</title>
-            <line class="palo" x1="{{ m.x }}" y1="{{ s.eje_y }}" x2="{{ m.x }}" y2="{{ m.y_palo }}"></line>
-            <circle class="punto p-{{ m.tipo }}" cx="{{ m.x }}" cy="{{ s.eje_y }}" r="3.5"></circle>
-            <text class="emoji" x="{{ m.x }}" y="{{ m.y_emoji }}" text-anchor="middle">{{ m.emoji }}</text>
-            <text class="etiqueta" x="{{ m.x }}" y="{{ m.y_etiqueta }}" text-anchor="middle">{{ m.pie }}</text>
-          </g>
-          {% endif %}
-          {% endfor %}
-        </svg>
-      </div>
-    </article>
-    {% endfor %}
-  {% else %}
-  <p class="vacio">Sin sesiones con cuenta en este rango. Las visitas anónimas están en «Visitas web».</p>
+  <h2>Actividad por persona, en vivo <small>últimos 90 días · una fila por cuenta</small></h2>
+  <p class="nota">Todo lo que hizo cada persona, junto en su fila: ingresos, páginas, perfiles, votos, importaciones y uso de la app. A la derecha, en el sexto de ancho, está su chat si lo tuvo en el periodo (con scroll vertical propio); si nadie chateó, la línea ocupa el 100%. El eje muestra el día/mes cada 5 días y las distancias se mantienen al hacer zoom.</p>
+  {{ linea_usuarios(linea) }}
+  {% if not linea %}
+  <p class="vacio">Todavía no hay cuentas para mostrar.</p>
   {% endif %}
 {% else %}
   {% set n = navegadores %}

@@ -449,6 +449,152 @@ def _ritmo(cur):
     }
 
 
+def _pl(n, uno, varios):
+    return uno if n == 1 else varios
+
+
+def _resumen(cur, dias, filtros):
+    """Qué pasa en el periodo elegido, contado por personas y conversaciones.
+
+    Un número sin periodo ni dueño engaña: 13 mensajes pueden ser una sola
+    conversación. Acá el número grande es la cantidad de personas o de
+    conversaciones, y el detalle dice cuántos eventos crudos la forman.
+    """
+    args = {"d": dias, "d2": dias * 2,
+            "ips": filtros.get("ips") or [], "ocultar": bool(filtros.get("ocultar"))}
+    act_d, act_h = "now() - (%(d)s * interval '1 day')", "now()"
+    prev_d, prev_h = "now() - (%(d2)s * interval '1 day')", "now() - (%(d)s * interval '1 day')"
+
+    def _par(tabla, col="created_at", extra=""):
+        return (
+            _num(cur, f"SELECT count(*) FROM {tabla} WHERE {col} > {act_d} AND {col} <= {act_h} {extra}", args),
+            _num(cur, f"SELECT count(*) FROM {tabla} WHERE {col} > {prev_d} AND {col} <= {prev_h} {extra}", args),
+        )
+
+    def _personas(desde, hasta):
+        return _num(cur, f"""
+            SELECT count(*) FROM (
+              SELECT id AS cuenta_id FROM cuentas WHERE created_at > {desde} AND created_at <= {hasta}
+              UNION SELECT cuenta_id FROM perfiles_cuenta WHERE created_at > {desde} AND created_at <= {hasta}
+              UNION SELECT de_cuenta FROM buscar_mensajes WHERE created_at > {desde} AND created_at <= {hasta}
+              UNION SELECT de_cuenta FROM buscar_votos WHERE COALESCE(updated_at, now()) > {desde} AND COALESCE(updated_at, now()) <= {hasta}
+              UNION SELECT de_cuenta FROM buscar_bloqueos WHERE created_at > {desde} AND created_at <= {hasta}
+              UNION SELECT de_cuenta FROM buscar_reportes WHERE created_at > {desde} AND created_at <= {hasta}
+              UNION SELECT cuenta_id FROM sesiones WHERE creada > {desde} AND creada <= {hasta}
+            ) p""", args)
+
+    try:
+        cuentas_n, cuentas_p = _par("cuentas")
+        perfiles_n, perfiles_p = _par("perfiles_cuenta")
+        mensajes_n, mensajes_p = _par("buscar_mensajes")
+        votos_n, votos_p = _par("buscar_votos", "COALESCE(updated_at, now())")
+        visitas_n, visitas_p = _par(
+            "visitas",
+            extra="AND NOT (%(ocultar)s AND (COALESCE(es_propia, FALSE) OR ip = ANY(%(ips)s::text[])))"
+                  " AND NOT COALESCE(es_propia, FALSE)")
+        personas_n = _personas(act_d, act_h)
+        personas_p = _personas(prev_d, prev_h)
+        cuentas_perfiles = _num(cur, f"SELECT count(DISTINCT cuenta_id) FROM perfiles_cuenta "
+                                     f"WHERE created_at > {act_d} AND created_at <= {act_h}", args)
+        conversaciones = _num(cur, f"SELECT count(*) FROM (SELECT DISTINCT LEAST(m.de_cuenta, m.a_cuenta) AS a, "
+                                   f"GREATEST(m.de_cuenta, m.a_cuenta) AS b FROM buscar_mensajes m "
+                                   f"WHERE m.created_at > {act_d} AND m.created_at <= {act_h}) c", args)
+        personas_chat = _num(cur, f"SELECT count(*) FROM (SELECT de_cuenta AS c FROM buscar_mensajes "
+                                  f"WHERE created_at > {act_d} AND created_at <= {act_h} "
+                                  f"UNION SELECT a_cuenta FROM buscar_mensajes "
+                                  f"WHERE created_at > {act_d} AND created_at <= {act_h}) p", args)
+        sin_leer_per = _num(cur, f"SELECT count(*) FROM buscar_mensajes WHERE leido_at IS NULL "
+                                 f"AND created_at > {act_d} AND created_at <= {act_h}", args)
+        votantes = _num(cur, f"SELECT count(DISTINCT de_cuenta) FROM buscar_votos "
+                             f"WHERE COALESCE(updated_at, now()) > {act_d} "
+                             f"AND COALESCE(updated_at, now()) <= {act_h}", args)
+        ips = _num(cur, f"SELECT count(DISTINCT ip) FROM visitas WHERE created_at > {act_d} "
+                        f"AND created_at <= {act_h} AND ip <> '' "
+                        f"AND NOT (%(ocultar)s AND (COALESCE(es_propia, FALSE) OR ip = ANY(%(ips)s::text[]))) "
+                        f"AND NOT COALESCE(es_propia, FALSE)", args)
+        cuentas_total = _num(cur, "SELECT count(*) FROM cuentas", args)
+        perfiles_total = _num(cur, "SELECT count(*) FROM perfiles_cuenta", args)
+        con_perfil_total = _num(cur, "SELECT count(DISTINCT cuenta_id) FROM perfiles_cuenta", args)
+        sin_leer_total = _num(cur, "SELECT count(*) FROM buscar_mensajes WHERE leido_at IS NULL", args)
+        matches_total = _num(cur,
+            "SELECT count(*) FROM buscar_votos v WHERE v.valor='=' AND EXISTS "
+            "(SELECT 1 FROM buscar_votos w WHERE w.de_cuenta=v.a_cuenta "
+            "AND w.de_nombre=v.a_nombre AND w.a_nombre=v.de_nombre AND w.valor='=')", args) // 2
+        sesiones_vig = _num(cur, "SELECT count(*) FROM sesiones WHERE expira > now()", args)
+    except Exception:
+        cur.connection.rollback()
+        return {}
+
+    def _cmp(actual, previo, nombre=""):
+        medio = f" en {nombre}" if nombre else ""
+        if not previo:
+            return ("sin comparación previa", "neutro") if not actual else (f"primeros datos{medio}", "neutro")
+        d = _delta(actual, previo)
+        if d > 0:
+            return (f"+{d}%{medio} vs los {dias} días previos", "sube")
+        if d < 0:
+            return (f"{d}%{medio} vs los {dias} días previos", "baja")
+        return (f"igual que los {dias} días previos", "neutro")
+
+    def _tarjeta(emoji, valor, etiqueta, detalle, cmp_txt, cmp_cls, ayuda):
+        return {"emoji": emoji, "valor": valor, "etiqueta": etiqueta, "detalle": detalle,
+                "delta_txt": cmp_txt, "delta_cls": cmp_cls, "ayuda": ayuda}
+
+    pc_txt, pc_cls = _cmp(personas_n, personas_p, "personas activas")
+    pg_txt, pg_cls = _cmp(cuentas_n, cuentas_p)
+    pf_txt, pf_cls = _cmp(perfiles_n, perfiles_p)
+    ms_txt, ms_cls = _cmp(mensajes_n, mensajes_p, "mensajes")
+    vs_txt, vs_cls = _cmp(visitas_n, visitas_p)
+
+    tarjetas = [
+        _tarjeta("👥", personas_n, "personas activas",
+                 f"{cuentas_n} {_pl(cuentas_n, 'cuenta nueva', 'cuentas nuevas')} en el periodo",
+                 pc_txt, pc_cls,
+                 "Cuentas distintas que en el periodo crearon una cuenta, un perfil, "
+                 "mandaron un mensaje, votaron, bloquearon, reportaron o abrieron sesión."),
+        _tarjeta("💬", conversaciones, _pl(conversaciones, "conversación", "conversaciones"),
+                 f"{mensajes_n} mensajes entre {personas_chat} {_pl(personas_chat, 'persona', 'personas')} · {sin_leer_per} sin leer",
+                 ms_txt, ms_cls,
+                 "Una conversación es un par de cuentas que se escribieron. "
+                 "El número grande cuenta conversaciones, no mensajes sueltos."),
+        _tarjeta("💞", matches_total, _pl(matches_total, "match histórico", "matches históricos"),
+                 f"{votos_n} votos en el periodo, de {votantes} {_pl(votantes, 'persona', 'personas')}",
+                 f"{votos_n} {_pl(votos_n, 'voto nuevo', 'votos nuevos')} en el periodo", "neutro",
+                 "Parejas que se votaron «me interesa» mutuamente, en total hasta hoy."),
+        _tarjeta("🧬", perfiles_n, _pl(perfiles_n, "perfil nuevo", "perfiles nuevos"),
+                 f"de {cuentas_perfiles} {_pl(cuentas_perfiles, 'cuenta', 'cuentas')} · {perfiles_total} en total",
+                 pf_txt, pf_cls,
+                 "Perfiles de Diseño Humano creados en el periodo. Una cuenta puede cargar muchos en lote."),
+        _tarjeta("👤", cuentas_n, _pl(cuentas_n, "cuenta nueva", "cuentas nuevas"),
+                 f"{cuentas_total} en total · {con_perfil_total} con perfil",
+                 pg_txt, pg_cls,
+                 "Cuentas registradas en el periodo, comparadas con el periodo anterior equivalente."),
+        _tarjeta("🌐", visitas_n, _pl(visitas_n, "visita", "visitas"),
+                 f"desde {ips} {_pl(ips, 'IP distinta', 'IPs distintas')}",
+                 vs_txt, vs_cls,
+                 "Entradas a la web pública en el periodo, sin contar las propias marcadas."),
+    ]
+    if not personas_n and not visitas_n:
+        frase = f"En los últimos {dias} días no hubo actividad registrada con cuenta ni visitas."
+    else:
+        frase = (
+            f"En los últimos {dias} días estuvieron activas {personas_n} "
+            f"{_pl(personas_n, 'persona', 'personas')} con cuenta. "
+            f"Se crearon {cuentas_n} {_pl(cuentas_n, 'cuenta', 'cuentas')} y {perfiles_n} "
+            f"perfiles de {cuentas_perfiles} {_pl(cuentas_perfiles, 'cuenta', 'cuentas')}; "
+            f"hubo {mensajes_n} mensajes en {conversaciones} "
+            f"{_pl(conversaciones, 'conversación', 'conversaciones')} entre {personas_chat} "
+            f"personas ({sin_leer_per} sin leer) y {visitas_n} visitas desde {ips} IPs. "
+            f"En total hay {cuentas_total} cuentas, {perfiles_total} perfiles y "
+            f"{matches_total} {_pl(matches_total, 'match histórico', 'matches históricos')}."
+        )
+    if sesiones_vig:
+        frase += (f" Ojo: hay {sesiones_vig} sesiones con cookie vigente, pero duran 180 días, "
+                  "así que eso no es actividad de ahora.")
+    return {"dias": dias, "frase": frase, "tarjetas": tarjetas,
+            "sin_leer_total": sin_leer_total}
+
+
 def _serie(cur, dias):
     try:
         filas = _filas(
@@ -1124,7 +1270,8 @@ _EMOJI_SESION = {
     "importar": ("📥", "Importó", "Cargó perfiles a su cuenta."),
     "exportar": ("📤", "Exportó", "Bajó una copia de sus datos."),
     "borrar": ("🗑️", "Borró", "Eliminó datos de su cuenta."),
-    "perfil": ("🧬", "Perfiles", "Creó, editó o miró perfiles de Diseño Humano."),
+    "perfil": ("🧬", "Perfiles", "Creó perfiles de Diseño Humano."),
+    "editar": ("✏️", "Editó", "Actualizó perfiles que ya tenía."),
     "buscar": ("🔎", "Buscó", "Miró personas, fichas o candidatos en Buscar."),
     "voto": ("❤️", "Votó", "Votó o deshizo un voto entre dos personas."),
     "bloqueo": ("🚫", "Bloqueó", "Bloqueó a otra cuenta."),
@@ -1144,10 +1291,12 @@ _EMOJI_SESION = {
 
 def _clasificar_evento(origen, ruta):
     """Tipo, emoji y etiqueta corta de un evento del historial."""
-    if origen == "visita":
-        return "visita"
-    if origen == "importacion":
-        return "importar"
+    if origen in ("visita", "importacion", "cuenta", "login", "perfil", "editar",
+                  "mensaje", "voto", "bloqueo", "reporte"):
+        return {"visita": "visita", "importacion": "importar", "cuenta": "cuenta",
+                "login": "ingreso", "perfil": "perfil", "editar": "editar",
+                "mensaje": "chat", "voto": "voto", "bloqueo": "bloqueo",
+                "reporte": "reporte"}[origen]
     r = (ruta or "").lower()
     if "/cuenta/login" in r:
         return "ingreso"
@@ -1254,7 +1403,7 @@ def _armar_sesion(quien, filas):
         "inicio": inicio,
         "inicio_txt": inicio.strftime("%d/%m %H:%M"),
         "fin_txt": fin.strftime("%H:%M"),
-        "duracion_txt": _fmt_duracion(seg),
+        "duracion_txt": _fmt_duracion(seg) if seg >= 60 else "menos de 1 min",
         "n_eventos": sum(1 for m in marcas if not m["pausa"]),
         "resumen": resumen,
         "marcas": marcas,
@@ -1265,34 +1414,254 @@ def _armar_sesion(quien, filas):
     }
 
 
+_LINEA_DIAS = 90
+_LINEA_ROW_H = 92
+_LINEA_TOP_H = 34
+
+
+def _texto_evento(r, tipo, emoji, etiqueta, ayuda):
+    hora = r["fecha"].strftime("%d/%m %H:%M")
+    partes = [f"{hora} · {emoji} {etiqueta}", ayuda]
+    if r["origen"] == "accion":
+        partes.append(f"{r['metodo']} {r['ruta']}")
+    elif r["origen"] == "visita":
+        partes.append(f"Página {r['ruta']}")
+        if r["medida"]:
+            partes.append(f"estuvo {_fmt_duracion(r['medida'])}")
+    elif r["detalle"]:
+        partes.append(r["detalle"])
+    if r["navegador"]:
+        partes.append(f"navegador {r['navegador'][:8]}")
+    if r["fuente"]:
+        partes.append(f"fuente {_FUENTE_TEXTO.get(r['fuente'], r['fuente'])}")
+    return " · ".join(p for p in partes if p)
+
+
+def _linea_usuarios(c):
+    """Una fila por cuenta con todo su historial en los ultimos 90 dias.
+
+    Devuelve los eventos con su posicion en dias desde el inicio de la
+    ventana: el navegador dibuja el SVG y al hacer zoom las fechas del eje
+    (cada 5 dias) quedan coherentes con la escala horizontal.
+    """
+    hoy = _hoy_uy()
+    inicio = hoy - timedelta(days=_LINEA_DIAS - 1)
+    desde_dt = datetime(inicio.year, inicio.month, inicio.day, tzinfo=_TZ_UY)
+    ahora = datetime.now(_TZ_UY)
+    args = {"desde": desde_dt}
+    try:
+        cuentas = _filas(c.cursor(), "SELECT id, email FROM cuentas ORDER BY email")
+        filas = _filas(c.cursor(), """
+        SELECT fecha, origen, quien, metodo, ruta, fuente, navegador, detalle, medida FROM (
+          SELECT a.created_at AS fecha, 'accion' AS origen,
+                 COALESCE(NULLIF(a.email, ''), cu.email) AS quien,
+                 a.metodo, a.ruta, COALESCE(a.fuente, '') AS fuente,
+                 COALESCE(a.navegador, '') AS navegador, '' AS detalle, NULL::integer AS medida
+          FROM acciones_cuenta a LEFT JOIN cuentas cu ON cu.id = a.cuenta_id
+          WHERE a.created_at >= %(desde)s
+          UNION ALL
+          SELECT vi.created_at, 'visita', cu.email, 'GET', COALESCE(NULLIF(vi.path, ''), '/'),
+                 COALESCE(vi.fuente, ''), COALESCE(vi.navegador, ''), '', vi.duracion_seg
+          FROM visitas vi JOIN cuentas cu ON cu.id = vi.cuenta_id
+          WHERE vi.created_at >= %(desde)s
+          UNION ALL
+          SELECT im.created_at, 'importacion', COALESCE(NULLIF(im.email, ''), cu.email),
+                 'POST', '/api/cuenta/importar', '', '',
+                 im.total::text || ' perfiles: ' || im.creadas::text || ' nuevos, '
+                   || im.actualizadas::text || ' actualizados, ' || im.errores::text || ' errores',
+                 NULL::integer
+          FROM importaciones im LEFT JOIN cuentas cu ON cu.id = im.cuenta_id
+          WHERE im.created_at >= %(desde)s
+          UNION ALL
+          SELECT c.created_at, 'cuenta', c.email, '', '', '', '', 'Cuenta creada', NULL::integer
+          FROM cuentas c WHERE c.created_at >= %(desde)s
+          UNION ALL
+          SELECT s.creada, 'login', c.email, '', '', '', '', 'Sesión abierta', NULL::integer
+          FROM sesiones s JOIN cuentas c ON c.id = s.cuenta_id
+          WHERE s.creada >= %(desde)s
+          UNION ALL
+          SELECT min(p.created_at), 'perfil', c.email, '', '', '', '',
+                 count(*)::text || ' perfiles creados este dia', NULL::integer
+          FROM perfiles_cuenta p JOIN cuentas c ON c.id = p.cuenta_id
+          WHERE p.created_at >= %(desde)s
+          GROUP BY p.cuenta_id, c.email, date_trunc('day', p.created_at)
+          UNION ALL
+          SELECT min(p.updated_at), 'editar', c.email, '', '', '', '',
+                 count(*)::text || ' perfiles actualizados este dia', NULL::integer
+          FROM perfiles_cuenta p JOIN cuentas c ON c.id = p.cuenta_id
+          WHERE p.updated_at > p.created_at + interval '1 minute' AND p.updated_at >= %(desde)s
+          GROUP BY p.cuenta_id, c.email, date_trunc('day', p.updated_at)
+          UNION ALL
+          SELECT m.created_at, 'mensaje', c.email, '', '', '', '',
+                 'Mensaje enviado a otra cuenta', NULL::integer
+          FROM buscar_mensajes m JOIN cuentas c ON c.id = m.de_cuenta
+          WHERE m.created_at >= %(desde)s
+          UNION ALL
+          SELECT v.updated_at, 'voto', c.email, '', '', '', '',
+                 'Voto emitido a otra persona', NULL::integer
+          FROM buscar_votos v JOIN cuentas c ON c.id = v.de_cuenta
+          WHERE COALESCE(v.updated_at, now()) >= %(desde)s
+          UNION ALL
+          SELECT b.created_at, 'bloqueo', c.email, '', '', '', '',
+                 'Bloqueo a otra cuenta', NULL::integer
+          FROM buscar_bloqueos b JOIN cuentas c ON c.id = b.de_cuenta
+          WHERE b.created_at >= %(desde)s
+          UNION ALL
+          SELECT r.created_at, 'reporte', c.email, '', '', '', '',
+                 'Reportó a otra cuenta', NULL::integer
+          FROM buscar_reportes r JOIN cuentas c ON c.id = r.de_cuenta
+          WHERE r.created_at >= %(desde)s
+        ) ev WHERE quien IS NOT NULL AND quien <> '' ORDER BY fecha
+        """, args)
+        mensajes = _filas(c.cursor(), """
+        SELECT m.created_at AS fecha, de.email AS de, a.email AS para, left(COALESCE(m.texto, ''), 300) AS texto
+        FROM buscar_mensajes m JOIN cuentas de ON de.id = m.de_cuenta JOIN cuentas a ON a.id = m.a_cuenta
+        WHERE m.created_at >= %(desde)s ORDER BY m.created_at
+        """, args)
+    except Exception:
+        c.rollback()
+        return {}
+
+    por_usuario = {cu["email"]: [] for cu in cuentas}
+    for r in filas:
+        if r["quien"] in por_usuario:
+            por_usuario[r["quien"]].append(r)
+
+    chat_por_usuario = {cu["email"]: [] for cu in cuentas}
+    for m in mensajes:
+        for lado, otro in ((m["de"], m["para"]), (m["para"], m["de"])):
+            if lado in chat_por_usuario:
+                chat_por_usuario[lado].append({
+                    "fecha_txt": m["fecha"].strftime("%d/%m %H:%M") if m["fecha"] else "",
+                    "yo": lado == m["de"],
+                    "contraparte": otro or "",
+                    "texto": m["texto"] or "",
+                })
+
+    usuarios = []
+    for email, eventos in por_usuario.items():
+        eventos.sort(key=lambda r: r["fecha"])
+        marcadores = []
+        for r in eventos:
+            tipo = _clasificar_evento(r["origen"], r["ruta"])
+            emoji, etiqueta, ayuda = _EMOJI_SESION.get(tipo, _EMOJI_SESION["uso"])
+            marcadores.append({
+                "offset": round((r["fecha"] - desde_dt).total_seconds() / 86400.0, 3),
+                "tipo": tipo, "emoji": emoji, "etiqueta": etiqueta,
+                "tooltip": _texto_evento(r, tipo, emoji, etiqueta, ayuda),
+            })
+        ultima = eventos[-1]["fecha"] if eventos else None
+        if ultima is None:
+            presencia, estado = "sin actividad registrada", "inactiva"
+        else:
+            mins = int((ahora - ultima).total_seconds() // 60)
+            hora = ultima.strftime("%H:%M")
+            if mins <= 15:
+                presencia, estado = f"● activo ahora · {hora}", "ahora"
+            elif ultima.date() == hoy:
+                presencia, estado = f"● última hoy {hora}", "hoy"
+            elif mins < 48 * 60:
+                presencia, estado = f"● hace {max(1, mins // 60)} h", "hoy"
+            else:
+                presencia = f"○ hace {(ahora - ultima).days} d · {ultima.strftime('%d/%m')}"
+                estado = "inactiva"
+        usuarios.append({
+            "email": email,
+            "presencia": presencia,
+            "estado": estado,
+            "ultima": ultima,
+            "eventos": marcadores,
+            "n_eventos": len(marcadores),
+            "chat": chat_por_usuario.get(email, [])[-60:],
+        })
+    usuarios.sort(key=lambda u: (u["ultima"] is not None, u["ultima"] or datetime.min.replace(tzinfo=_TZ_UY)),
+                  reverse=True)
+    for u in usuarios:
+        u.pop("ultima", None)
+    return {
+        "dias": _LINEA_DIAS,
+        "inicio": inicio.isoformat(),
+        "hoy_offset": round((ahora - desde_dt).total_seconds() / 86400.0, 3),
+        "row_h": _LINEA_ROW_H,
+        "top_h": _LINEA_TOP_H,
+        "hay_chat": any(u["chat"] for u in usuarios),
+        "usuarios": usuarios,
+    }
+
+
 def _sesiones(c, filtros):
     """Agrupa la actividad con cuenta por persona y por hueco de inactividad."""
     cur = c.cursor()
     q = filtros.get("q") or ""
     args = {"d": filtros["dias"], "q": "%" + q + "%"}
     sql = """
-    SELECT a.created_at AS fecha, 'accion' AS origen,
-           COALESCE(NULLIF(a.email, ''), cu.email, a.ip) AS quien,
-           a.metodo, a.ruta, COALESCE(a.fuente, '') AS fuente,
-           COALESCE(a.navegador, '') AS navegador, '' AS detalle, NULL::integer AS medida
-    FROM acciones_cuenta a LEFT JOIN cuentas cu ON cu.id = a.cuenta_id
-    WHERE a.cuenta_id IS NOT NULL AND a.created_at > now() - (%(d)s * interval '1 day')
-    UNION ALL
-    SELECT vi.created_at, 'visita',
-           COALESCE(NULLIF(cu.email, ''), vi.ip),
-           'GET', COALESCE(NULLIF(vi.path, ''), '/'), COALESCE(vi.fuente, ''),
-           COALESCE(vi.navegador, ''), '', vi.duracion_seg
-    FROM visitas vi LEFT JOIN cuentas cu ON cu.id = vi.cuenta_id
-    WHERE vi.cuenta_id IS NOT NULL AND vi.created_at > now() - (%(d)s * interval '1 day')
-    UNION ALL
-    SELECT im.created_at, 'importacion',
-           COALESCE(NULLIF(im.email, ''), cu.email, im.ip),
-           'POST', '/api/cuenta/importar', '', '',
-           im.total::text || ' perfiles: ' || im.creadas::text || ' nuevos, '
-             || im.actualizadas::text || ' actualizados, ' || im.errores::text || ' errores',
-           NULL::integer
-    FROM importaciones im LEFT JOIN cuentas cu ON cu.id = im.cuenta_id
-    WHERE im.cuenta_id IS NOT NULL AND im.created_at > now() - (%(d)s * interval '1 day')
+    SELECT fecha, origen, quien, metodo, ruta, fuente, navegador, detalle, medida
+    FROM (
+      SELECT a.created_at AS fecha, 'accion' AS origen,
+             COALESCE(NULLIF(a.email, ''), cu.email) AS quien,
+             a.metodo, a.ruta, COALESCE(a.fuente, '') AS fuente,
+             COALESCE(a.navegador, '') AS navegador, '' AS detalle, NULL::integer AS medida
+      FROM acciones_cuenta a LEFT JOIN cuentas cu ON cu.id = a.cuenta_id
+      WHERE (a.cuenta_id IS NOT NULL OR COALESCE(a.email, '') <> '')
+        AND a.created_at > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT vi.created_at, 'visita', cu.email,
+             'GET', COALESCE(NULLIF(vi.path, ''), '/'), COALESCE(vi.fuente, ''),
+             COALESCE(vi.navegador, ''), '', vi.duracion_seg
+      FROM visitas vi JOIN cuentas cu ON cu.id = vi.cuenta_id
+      WHERE vi.created_at > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT im.created_at, 'importacion', COALESCE(NULLIF(im.email, ''), cu.email),
+             'POST', '/api/cuenta/importar', '', '',
+             im.total::text || ' perfiles: ' || im.creadas::text || ' nuevos, '
+               || im.actualizadas::text || ' actualizados, ' || im.errores::text || ' errores',
+             NULL::integer
+      FROM importaciones im LEFT JOIN cuentas cu ON cu.id = im.cuenta_id
+      WHERE im.created_at > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT c.created_at, 'cuenta', c.email, '', '', '', '',
+             'Cuenta creada', NULL::integer
+      FROM cuentas c WHERE c.created_at > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT s.creada, 'login', c.email, '', '', '', '',
+             'Sesión abierta', NULL::integer
+      FROM sesiones s JOIN cuentas c ON c.id = s.cuenta_id
+      WHERE s.creada > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT min(p.created_at), 'perfil', c.email, '', '', '', '',
+             count(*)::text || ' perfiles creados', NULL::integer
+      FROM perfiles_cuenta p JOIN cuentas c ON c.id = p.cuenta_id
+      WHERE p.created_at > now() - (%(d)s * interval '1 day')
+      GROUP BY p.cuenta_id, c.email, date_trunc('minute', p.created_at)
+      UNION ALL
+      SELECT min(p.updated_at), 'editar', c.email, '', '', '', '',
+             count(*)::text || ' perfiles actualizados', NULL::integer
+      FROM perfiles_cuenta p JOIN cuentas c ON c.id = p.cuenta_id
+      WHERE p.updated_at > p.created_at + interval '1 minute'
+        AND p.updated_at > now() - (%(d)s * interval '1 day')
+      GROUP BY p.cuenta_id, c.email, date_trunc('minute', p.updated_at)
+      UNION ALL
+      SELECT m.created_at, 'mensaje', c.email, '', '', '', '',
+             'Mensaje enviado a otra cuenta', NULL::integer
+      FROM buscar_mensajes m JOIN cuentas c ON c.id = m.de_cuenta
+      WHERE m.created_at > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT v.updated_at, 'voto', c.email, '', '', '', '',
+             'Voto emitido a otra persona', NULL::integer
+      FROM buscar_votos v JOIN cuentas c ON c.id = v.de_cuenta
+      WHERE v.updated_at > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT b.created_at, 'bloqueo', c.email, '', '', '', '',
+             'Bloqueó a otra cuenta', NULL::integer
+      FROM buscar_bloqueos b JOIN cuentas c ON c.id = b.de_cuenta
+      WHERE b.created_at > now() - (%(d)s * interval '1 day')
+      UNION ALL
+      SELECT r.created_at, 'reporte', c.email, '', '', '', '',
+             'Reportó a otra cuenta', NULL::integer
+      FROM buscar_reportes r JOIN cuentas c ON c.id = r.de_cuenta
+      WHERE r.created_at > now() - (%(d)s * interval '1 day')
+    ) ev
+    WHERE quien IS NOT NULL AND quien <> ''
     ORDER BY fecha
     """
     try:
@@ -1381,7 +1750,7 @@ def crear_blueprint(path, ips_propias, marcar_ip, buscar_init):
                     ctx["ficha_ip"] = _ficha_ip(c, ip_ficha)
                     ctx["ficha_ip"]["propia"] = ip_ficha in ips_propias()
             elif tab == "sesiones":
-                ctx["sesiones"] = _sesiones(c, filtros)
+                ctx["linea"] = _linea_usuarios(c)
             elif tab == "navegadores":
                 ctx["navegadores"] = _navegadores(c, filtros["dias"])
             else:
@@ -1414,6 +1783,8 @@ def crear_blueprint(path, ips_propias, marcar_ip, buscar_init):
                     {"etiqueta": "Reportes", "valor": _num(cur, "SELECT count(*) FROM buscar_reportes"),
                      "ayuda": "Reportes enviados por usuarios. La lista esta debajo."},
                 ]
+                ctx["linea"] = _linea_usuarios(c)
+                ctx["resumen"] = _resumen(cur, filtros["dias"], filtros)
                 ctx["ritmo"] = _ritmo(cur)
                 ctx["indices"] = _indices_plataformas()
                 ctx["serie"] = _serie(cur, filtros["dias"])

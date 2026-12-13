@@ -43,7 +43,8 @@ try:
                     'OLLAMA_HOST', 'OLLAMA_MODEL',
                     'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
                     'BREVO_API_KEY', 'BREVO_FROM', 'BREVO_FROM_NAME', 'ADMIN_PANEL',
-                    'ADMIN_CLAVE', 'ADMIN_PANEL_PATH'):
+                    'ADMIN_CLAVE', 'ADMIN_PANEL_PATH',
+                    'NEON_API_KEY', 'NEON_PROJECT_ID', 'RENDER_API_KEY', 'RENDER_BW_LIMITE_GB'):
                 os.environ[_k] = _v
 except Exception:
     pass
@@ -7054,6 +7055,37 @@ def api_cuenta_registro():
         return jsonify({'error': str(e)[:300]}), 500
 
 
+# ---------- Límite suave de intentos (login) ----------
+# 5 fallos seguidos desde el mismo equipo y correo: 10 minutos de espera.
+# No bloquea la cuenta para otros: un atacante solo se frena a sí mismo.
+_MAX_INTENTOS = 5
+_ESPERA_INTENTOS = 600
+_MSG_INTENTOS = ('Demasiados intentos fallidos. Esperá 10 minutos y volvé a probar; '
+                 'si sigue pasando, comunicate con el desarrollador.')
+_INTENTOS = {}
+
+
+def _intentos_clave(*partes):
+    return '|'.join(str(p).strip().lower() for p in partes if p is not None)
+
+
+def _intentos_agotados(clave):
+    import time as _t
+    ahora = _t.time()
+    fallos = [x for x in (_INTENTOS.get(clave) or []) if ahora - x < _ESPERA_INTENTOS]
+    if fallos:
+        _INTENTOS[clave] = fallos
+    else:
+        _INTENTOS.pop(clave, None)
+    return len(fallos) >= _MAX_INTENTOS
+
+
+def _anotar_intento(clave):
+    import time as _t
+    _INTENTOS.setdefault(clave, []).append(_t.time())
+    return len(_INTENTOS[clave]) >= _MAX_INTENTOS
+
+
 @app.route('/api/cuenta/login', methods=['POST'])
 def api_cuenta_login():
     data = request.get_json(force=True, silent=True) or {}
@@ -7061,9 +7093,15 @@ def api_cuenta_login():
         if not _auth.disponible():
             return jsonify({'error': 'Neon no configurado (falta DATABASE_URL)'}), 503
         _auth.init_db()
+        clave = _intentos_clave('login', data.get('email'), request.remote_addr)
+        if _intentos_agotados(clave):
+            return jsonify({'error': _MSG_INTENTOS}), 429
         cuenta_id = _auth.login(data.get('email') or '', data.get('pw') or '')
         if not cuenta_id:
+            if _anotar_intento(clave):
+                return jsonify({'error': _MSG_INTENTOS}), 429
             return jsonify({'error': 'Correo o contraseña incorrectos'}), 401
+        _INTENTOS.pop(clave, None)
         token = _auth.crear_sesion(cuenta_id)
         return _poner_cookie(jsonify({'ok': True}), token)
     except Exception as e:
@@ -7820,9 +7858,9 @@ def api_buscar_candidatos():
             perfil_match = bool(f['perfil'] and f['perfil'] == fb['perfil'])
             fam_match = bool(_buscar_familia_tipo(f['tipo'])
                              and _buscar_familia_tipo(f['tipo']) == _buscar_familia_tipo(fb['tipo']))
-            # Sin canales en común solo entra si comparte familia de tipo:
+            # Sin canales en común solo entra si comparte el mismo perfil:
             # así el resultado sigue siendo afinidad, no una lista al azar.
-            if not comunes and not fam_match:
+            if not comunes and not perfil_match:
                 continue
             prio = (3 if (tipo_match and perfil_match) else
                     2 if tipo_match else 1 if perfil_match else 0)

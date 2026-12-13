@@ -364,6 +364,105 @@
                 if(t) t.textContent = title;
             }catch(e){}
         }
+        // Hover del panel de planetas (solo P1): al entrar en el cuadro, todos los
+        // tramos y canales bajan al 10 %; sobre un número de puerta su tramo sube al
+        // 100 % y sobre un planeta suben sus dos tramos (diseño y personalidad).
+        // Al salir del cuadro se restauran las opacidades originales.
+        function instalarHoverPanel(svg){
+            if(!svg || svg.dataset.hoverPanel === '1') return;
+            const grupo = svg.querySelector('#Capa_panel_planetas');
+            if(!grupo) return;
+            svg.dataset.hoverPanel = '1';
+            const CELDA = '[id^="panel-d-"], [id^="panel-c-"], [id^="panel-t-"], [id^="panel-caja-"], [id^="panel-s-"]';
+            const esCanal = el => /^c\d+-\d+$/.test(el.id || '');
+            let atenuados = [], resaltados = [], dentro = false, celda = null;
+            const opacidadBase = el => {
+                const v = el.style.opacity;
+                if(v !== ''){ const n = parseFloat(v); return isNaN(n) ? 0 : n; }
+                try{ return parseFloat(window.getComputedStyle(el).opacity); }catch(e){ return 1; }
+            };
+            const candidatos = () => {
+                const out = [];
+                svg.querySelectorAll('[id^="tramo"], [data-transito-tramo]').forEach(el => out.push(el));
+                svg.querySelectorAll('[id^="c"]').forEach(el => { if(esCanal(el)) out.push(el); });
+                return out;
+            };
+            const atenuar = () => {
+                atenuados = [];
+                candidatos().forEach(el => {
+                    const base = opacidadBase(el);
+                    if(el.style.visibility === 'hidden' || isNaN(base) || base <= 0.05) return;
+                    if(!('hoverOp' in el.dataset)) el.dataset.hoverOp = el.style.opacity || '';
+                    el.style.opacity = '0.1';
+                    atenuados.push(el);
+                });
+            };
+            const restablecer = () => {
+                atenuados.forEach(el => {
+                    el.style.opacity = ('hoverOp' in el.dataset) ? el.dataset.hoverOp : '';
+                    delete el.dataset.hoverOp;
+                });
+                atenuados = [];
+                resaltados = [];
+            };
+            const resaltar = gates => {
+                resaltados.forEach(el => { el.style.opacity = '0.1'; });
+                resaltados = [];
+                const set = new Set(gates.filter(g => g != null).map(g => String(g)));
+                if(!set.size) return;
+                atenuados.forEach(el => {
+                    if((el.id || '').indexOf('tramo') !== 0 && !el.hasAttribute('data-transito-tramo')) return;
+                    const g = el.getAttribute('data-transito-tramo') ||
+                              (el.id || '').replace(/^tramo/, '');
+                    if(set.has(String(g))){ el.style.opacity = '1'; resaltados.push(el); }
+                });
+            };
+            const detT = () => {
+                try{
+                    if(typeof overlayTransitoOn !== 'undefined' && overlayTransitoOn &&
+                       typeof TRANSITO_ACTUAL !== 'undefined' && TRANSITO_ACTUAL &&
+                       Array.isArray(TRANSITO_ACTUAL.detalle)) return TRANSITO_ACTUAL.detalle;
+                }catch(e){}
+                return null;
+            };
+            const nro = v => {
+                if(v == null || v === '') return null;
+                const n = parseInt(v, 10);
+                return isNaN(n) ? null : n;
+            };
+            const hoverNumero = (i, tipo) => {
+                const data = svg.__panelData || {};
+                const det = detT();
+                let gate = null;
+                if(tipo === 'd') gate = nro((data.puertas_inconscientes || [])[i]);
+                else if(tipo === 'c') gate = nro((data.puertas_conscientes || [])[i]);
+                else if(det && det[i]) gate = nro(det[i].puerta);
+                resaltar([gate]);
+            };
+            const hoverPlaneta = i => {
+                const data = svg.__panelData || {};
+                const det = detT();
+                const gates = [nro((data.puertas_inconscientes || [])[i]), nro((data.puertas_conscientes || [])[i])];
+                if(det && det[i]) gates.push(nro(det[i].puerta));
+                resaltar(gates);
+            };
+            const entrar = () => { if(dentro) return; dentro = true; atenuar(); };
+            const salir = () => { dentro = false; celda = null; restablecer(); };
+            grupo.addEventListener('mouseenter', entrar);
+            grupo.addEventListener('mouseleave', salir);
+            svg.addEventListener('mouseover', ev => {
+                const el = (ev.target && ev.target.closest) ? ev.target.closest(CELDA) : null;
+                if(!el || !svg.contains(el)) return;
+                if(!dentro) entrar();
+                if(celda === el) return;
+                celda = el;
+                const m = el.id.match(/^panel-(d|c|t|caja|s)-(\d+)$/);
+                if(!m) return;
+                const i = parseInt(m[2], 10);
+                if(m[1] === 'caja' || m[1] === 's') hoverPlaneta(i);
+                else hoverNumero(i, m[1]);
+            });
+        }
         // Panel de planetas del SVG (Capa_panel_planetas): diseño | planeta | personalidad | tránsito.
         // data = {puertas_inconscientes[13], inconscientes_lineas[13], puertas_conscientes[13], conscientes_lineas[13]}
         // en orden PLANETAS_ORDEN. Tránsito desde TRANSITO_ACTUAL.detalle (mismo orden).
@@ -373,6 +472,7 @@
             try{ svg = (svgScope && svgScope.querySelector) ? (svgScope.querySelector('svg') || svgScope) : null; }catch(e){ return; }
             if(!svg || !svg.querySelector) return;
             if(!svg.querySelector('#panel_fondo')) return;
+            try{ svg.__panelData = data; }catch(e){}
             let showT = false, detT = null;
             try{
                 showT = (typeof overlayTransitoOn !== 'undefined' && overlayTransitoOn) &&
@@ -400,6 +500,7 @@
             }
             const fondo = svg.querySelector('#panel_fondo');
             if(fondo) fondo.setAttribute('width', showT ? '106' : '76');
+            try{ if(svgScope && svgScope.id === 'svg-persona-a') instalarHoverPanel(svg); }catch(e){}
         }
         function setEmojisVisibility(svgScope, activeSet, show){
             let svg = svgScope.querySelector('svg') || svgScope;
