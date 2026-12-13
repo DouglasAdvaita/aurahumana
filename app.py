@@ -7725,6 +7725,68 @@ def api_buscar_mis():
     return jsonify({'mis': pubs, 'todas': todas})
 
 
+@app.route('/api/buscar/novedades')
+def api_buscar_novedades():
+    """Resumen al abrir la app: mensajes sin leer y matches nuevos desde la
+    última visita. Actualiza la marca de última visita en la misma llamada."""
+    ct = _cuenta_actual()
+    if not ct:
+        return jsonify({'error': 'No logueado'}), 401
+    try:
+        _buscar_init()
+        from nube_db import _conn as _c
+        c = _c()
+        try:
+            cur = c.cursor()
+            try:
+                cur.execute("SELECT ultimo_visto FROM cuentas WHERE id=%s", (ct['id'],))
+            except Exception:
+                # Columna aún no migrada en Neon: crearla y reintentar.
+                c.rollback()
+                cur.execute("ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS ultimo_visto TIMESTAMPTZ")
+                c.commit()
+                cur.execute("SELECT ultimo_visto FROM cuentas WHERE id=%s", (ct['id'],))
+            fila = cur.fetchone()
+            desde = fila[0] if fila else None
+            cur.execute(
+                "SELECT count(*) FROM buscar_mensajes m "
+                "WHERE m.a_cuenta=%s AND m.leido_at IS NULL "
+                "AND NOT EXISTS (SELECT 1 FROM buscar_bloqueos b "
+                "  WHERE (b.de_cuenta=%s AND b.a_cuenta=m.de_cuenta) "
+                "     OR (b.de_cuenta=m.de_cuenta AND b.a_cuenta=%s))",
+                (ct['id'], ct['id'], ct['id']))
+            mensajes = int(cur.fetchone()[0] or 0)
+            nuevos = []
+            if desde is not None:
+                cur.execute(
+                    "SELECT m.a_cuenta, m.a_nombre, MAX(GREATEST(m.updated_at, o.updated_at)) "
+                    "FROM buscar_votos m "
+                    "JOIN buscar_votos o ON o.de_nombre=m.a_nombre AND o.a_nombre=m.de_nombre "
+                    "  AND o.valor='=' AND o.de_cuenta<>m.de_cuenta "
+                    "JOIN perfiles_cuenta p ON p.cuenta_id=m.a_cuenta AND p.nombre=m.a_nombre "
+                    "  AND p.visibilidad='publico' "
+                    "JOIN perfiles_cuenta po ON po.cuenta_id=o.de_cuenta AND po.nombre=o.de_nombre "
+                    "  AND po.visibilidad='publico' "
+                    "WHERE m.de_cuenta=%s AND m.valor='=' "
+                    "  AND GREATEST(m.updated_at, o.updated_at) > %s "
+                    "  AND NOT EXISTS (SELECT 1 FROM buscar_bloqueos b "
+                    "    WHERE (b.de_cuenta=%s AND b.a_cuenta=m.a_cuenta) "
+                    "       OR (b.de_cuenta=m.a_cuenta AND b.a_cuenta=%s)) "
+                    "GROUP BY m.a_cuenta, m.a_nombre "
+                    "ORDER BY 3 DESC LIMIT 20",
+                    (ct['id'], desde, ct['id'], ct['id']))
+                for cid, nom, f in cur.fetchall():
+                    nuevos.append({'cuenta_id': cid, 'nombre': str(nom), 'fecha': str(f)[:16]})
+            cur.execute("UPDATE cuentas SET ultimo_visto=now() WHERE id=%s", (ct['id'],))
+            c.commit()
+        finally:
+            c.close()
+        return jsonify({'mensajes': mensajes, 'matches': nuevos,
+                        'total': mensajes + len(nuevos)})
+    except Exception as e:
+        return jsonify({'error': str(e)[:300]}), 500
+
+
 @app.route('/api/buscar/ficha')
 def api_buscar_ficha():
     """Ficha pública de una persona: foto, tipo, perfil, canales y centros.

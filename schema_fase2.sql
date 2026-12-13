@@ -8,8 +8,11 @@ CREATE TABLE IF NOT EXISTS cuentas (
   cod_rec_hash TEXT NULL,
   verificado BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMPTZ DEFAULT now(),
-  updated_at TIMESTAMPTZ DEFAULT now()
+  updated_at TIMESTAMPTZ DEFAULT now(),
+  ultimo_visto TIMESTAMPTZ NULL
 );
+
+ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS ultimo_visto TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS sesiones (
   token TEXT PRIMARY KEY,
