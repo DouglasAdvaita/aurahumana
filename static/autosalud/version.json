@@ -1,6 +1,6 @@
-{
-  "versionCode": 8,
-  "versionName": "1.2.5",
-  "apk": "/static/autosalud/AutoSalud.apk",
-  "notas": "Agrega Help y Web en el pie, antes de Actualizar, Enviar y Comentar: Help abre la página de AutoSalud en Blogger y Web abre autosalud.onrender.com."
+﻿{
+    "apk":  "/static/autosalud/AutoSalud.apk",
+    "versionCode":  9,
+    "versionName":  "1.2.6",
+    "notas":  "Quita el aviso de edición digital incompleta del índice de La biología de la creencia y corrige su Prefacio: une los cortes de línea en párrafos completos y arregla erratas del texto (100x, ¡Sáquenme, Déjà vu, Tomografía Axial Computarizada, jugarlas...)."
 }
