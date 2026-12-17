@@ -1,6 +1,6 @@
-﻿{
-    "apk":  "/static/autosalud/AutoSalud.apk",
+{
     "versionCode":  9,
     "versionName":  "1.2.6",
+    "apk":  "/static/autosalud/AutoSalud.apk",
     "notas":  "Quita el aviso de edición digital incompleta del índice de La biología de la creencia y corrige su Prefacio: une los cortes de línea en párrafos completos y arregla erratas del texto (100x, ¡Sáquenme, Déjà vu, Tomografía Axial Computarizada, jugarlas...)."
 }
