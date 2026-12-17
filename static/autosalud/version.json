@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.2.3",
+  "versionCode": 7,
+  "versionName": "1.2.4",
   "apk": "/static/autosalud/AutoSalud.apk",
-  "notas": "La actualización es solo manual: la app no consulta nada al abrir y funciona sin internet. El botón Actualizar avisa en el propio pie si ya estás al día y solo pregunta cuando hay una versión nueva."
+  "notas": "Quita el texto «Entrada del diccionario» del inicio de los artículos (también de la lectura audible); el control de velocidad pasa a ser un botón discreto que alterna 0,8×, 1×, 1,25× y 1,5×; y con doble clic o doble toque sobre una oración se mueve el slider a esa frase y se reproduce desde ahí."
 }
