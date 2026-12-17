@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.2.4",
+  "versionCode": 8,
+  "versionName": "1.2.5",
   "apk": "/static/autosalud/AutoSalud.apk",
-  "notas": "Quita el texto «Entrada del diccionario» del inicio de los artículos (también de la lectura audible); el control de velocidad pasa a ser un botón discreto que alterna 0,8×, 1×, 1,25× y 1,5×; y con doble clic o doble toque sobre una oración se mueve el slider a esa frase y se reproduce desde ahí."
+  "notas": "Agrega Help y Web en el pie, antes de Actualizar, Enviar y Comentar: Help abre la página de AutoSalud en Blogger y Web abre autosalud.onrender.com."
 }
