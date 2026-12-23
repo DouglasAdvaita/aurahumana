@@ -1,6 +1,6 @@
 {
-    "versionCode":  21,
+    "versionCode":  22,
     "versionName":  "1.9.7",
     "apk":  "/descargar-alma?tipo=actualizacion",
-    "notas":  "Libros con miniaturas e ilustraciones ampliables"
+    "notas":  "Corregir encabezado visible arriba en Alma"
 }
